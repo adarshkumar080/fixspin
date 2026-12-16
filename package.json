@@ -1,0 +1,18 @@
+{
+  "name": "fixspin",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev": "pnpm --filter @fixspin/web dev",
+    "build": "pnpm --filter @fixspin/web build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @fixspin/web test:e2e",
+    "db:test": "supabase test db"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

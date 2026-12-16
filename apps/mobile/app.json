@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "FixSpin",
+    "slug": "fixspin-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android"],
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow FixSpin to scan device QR codes and serial/IMEI barcodes."
+        }
+      ]
+    ]
+  }
+}

@@ -13,42 +13,43 @@ FixSpin is an independent digital device-identity and repair-passport platform s
 - `apps/web` — Next.js 15 (App Router, React 19, strict TypeScript, Tailwind CSS v4) web app & API routes
 - `apps/mobile` — Expo / React Native app sharing `@fixspin/shared` schemas and scanner validation
 - `packages/shared` — Shared Zod schemas, CSPRNG FixSpin ID generator + GF(32) check char, AES-256-GCM + HMAC-SHA256 crypto helpers, EXIF stripper, repair state machine, and untrusted QR/barcode classifier
-- `supabase/` — Postgres migrations (`supabase/migrations/`), pgTAP RLS tests (`supabase/tests/`), fictional dev seed (`supabase/seed.sql`), and local CLI config (`supabase/config.toml`)
+- `supabase/` — Postgres migrations (`supabase/migrations/`), single-file combined schema (`supabase/schema_all_in_one.sql`), pgTAP RLS tests (`supabase/tests/`), and fictional dev seed (`supabase/seed.sql`)
 - `docs/` — [DECISIONS.md](docs/DECISIONS.md), [DATA_MODEL.md](docs/DATA_MODEL.md), [PRIVACY.md](docs/PRIVACY.md), [SECURITY.md](docs/SECURITY.md)
 
 ---
 
-## Hackathon Quickstart (Local or Hosted Supabase)
+## Hackathon Quickstart (No Docker Required)
 
-### Prerequisites
-- Node.js 22+ and `pnpm` (`corepack enable` or `npm i -g pnpm`)
-- **For Local Supabase:** Docker Desktop (with WSL2 / virtualization enabled)
-- **OR For Hosted Supabase:** A free project at [supabase.com](https://supabase.com) (no Docker required)
-
-### Option A — Local Supabase (Recommended for Offline / Hackathon Demos)
+### Option A — Hosted Supabase (Recommended — Zero Docker)
 1. Install dependencies:
    ```bash
    pnpm install
    ```
-2. Start local Supabase (Postgres, Auth, Storage, Studio):
-   ```bash
-   npx supabase start
-   ```
-   This applies all SQL migrations in `supabase/migrations/` automatically and prints your local `API URL` (`http://127.0.0.1:54331`), `anon key`, and `service_role key`.
-3. Create `apps/web/.env.local` from `.env.example` and fill in the printed local keys plus two 32-byte hex keys:
+2. Create a free project at [supabase.com/dashboard](https://supabase.com/dashboard).
+3. Apply the database schema using **either**:
+   - **Dashboard SQL Editor (no CLI needed):** Open **SQL Editor → New query**, paste [`supabase/schema_all_in_one.sql`](supabase/schema_all_in_one.sql), and click **Run**.
+   - **OR Supabase CLI:**
+     ```bash
+     npx supabase login
+     npx supabase link --project-ref <your-project-ref>
+     npx supabase db push
+     ```
+4. Copy `.env.example` to `apps/web/.env.local` and fill in your Supabase **Project URL**, **anon key**, and **service_role key** (from **Project Settings → API**), plus two generated 32-byte hex keys:
    ```bash
    node -e "const c=require('crypto'); console.log('FIXSPIN_ENCRYPTION_KEY='+c.randomBytes(32).toString('hex')); console.log('FIXSPIN_IDENTIFIER_HMAC_KEY='+c.randomBytes(32).toString('hex'))"
    ```
-4. Run the web app:
+5. Start the web app:
    ```bash
    pnpm dev
    ```
    Open [http://localhost:3000](http://localhost:3000).
 
-### Option B — Hosted Supabase (No Docker Needed)
-1. Create a free Supabase project and copy **Project URL**, **anon key**, and **service_role key** into `apps/web/.env.local`.
-2. Run the SQL files in `supabase/migrations/` in chronological order via the Supabase SQL Editor (or `npx supabase link && npx supabase db push`).
-3. Start the app with `pnpm dev`.
+### Option B — Local Supabase (Optional, Requires Docker Desktop + WSL2)
+1. Ensure Docker Desktop is running, then start local Supabase:
+   ```bash
+   npx supabase start
+   ```
+2. Copy the printed `API URL`, `ANON_KEY`, and `SERVICE_ROLE_KEY` into `apps/web/.env.local` and run `pnpm dev`.
 
 ---
 
@@ -60,5 +61,4 @@ pnpm -r lint             # ESLint across all packages
 pnpm -r test             # Vitest unit, crypto, scanner, and PGlite Postgres RLS suites
 pnpm build               # Next.js production build
 pnpm --filter @fixspin/web test:e2e   # Playwright smoke tests
-npx supabase test db     # Full pgTAP RLS suite (requires Docker + local Supabase)
 ```

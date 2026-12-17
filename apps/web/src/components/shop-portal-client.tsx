@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { CATEGORY_LABELS, type DeviceCategory } from "@fixspin/shared";
 import { Alert, Badge, Button, Card, Input, Label, Select } from "@/components/ui/primitives";
 
 interface GrantedDeviceRow {
@@ -50,6 +51,25 @@ export function ShopPortalClient({
   const [lookupSuccess, setLookupSuccess] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  // Mobile Number + Category OTP Lookup state
+  const [customerPhone, setCustomerPhone] = React.useState("");
+  const [lookupCategory, setLookupCategory] = React.useState<string>("all");
+  const [otpChallengeId, setOtpChallengeId] = React.useState<string | null>(null);
+  const [otpCode, setOtpCode] = React.useState("");
+  const [otpMessage, setOtpMessage] = React.useState<string | null>(null);
+  const [otpError, setOtpError] = React.useState<string | null>(null);
+  const [otpDevices, setOtpDevices] = React.useState<
+    Array<{
+      id: string;
+      fixspinId: string;
+      category: string;
+      brand: string;
+      model: string;
+      status: string;
+      grantId: string;
+    }>
+  >([]);
+
   // Shop creation & member invite state
   const [shopName, setShopName] = React.useState("");
   const [shopCity, setShopCity] = React.useState("");
@@ -60,6 +80,81 @@ export function ShopPortalClient({
   const isTechOrAdmin =
     userRole === "technician" || userRole === "shop_admin" || userRole === "platform_admin";
   const isShopAdmin = userRole === "shop_admin" || userRole === "platform_admin";
+
+  async function handleRequestOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setOtpError(null);
+    setOtpMessage(null);
+    setOtpDevices([]);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/shop/mobile-lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "request_otp",
+          phone: customerPhone.trim(),
+          category: lookupCategory
+        })
+      });
+      const data = (await res.json()) as {
+        challengeId?: string;
+        message?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok || !data.challengeId) {
+        setOtpError(data.error?.message ?? "Could not send OTP.");
+        return;
+      }
+      setOtpChallengeId(data.challengeId);
+      setOtpMessage(data.message ?? "OTP sent to customer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!otpChallengeId) return;
+    setOtpError(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/shop/mobile-lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "verify_otp",
+          challengeId: otpChallengeId,
+          otp: otpCode.trim(),
+          grantTarget,
+          ...(grantTarget === "business" && businessId ? { businessId } : {})
+        })
+      });
+      const data = (await res.json()) as {
+        devices?: Array<{
+          id: string;
+          fixspinId: string;
+          category: string;
+          brand: string;
+          model: string;
+          status: string;
+          grantId: string;
+        }>;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        setOtpError(data.error?.message ?? "Invalid or expired OTP.");
+        return;
+      }
+      setOtpDevices(data.devices ?? []);
+      setOtpCode("");
+      setOtpChallengeId(null);
+      setOtpMessage("Verified! Select the customer device below.");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleLookup(e: React.FormEvent) {
     e.preventDefault();
@@ -240,6 +335,123 @@ export function ShopPortalClient({
           </form>
         </Card>
       )}
+
+      {isTechOrAdmin ? (
+        <Card className="space-y-4 border-teal-200">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Look Up Customer Devices by Mobile Number &amp; Category (OTP)
+            </h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Keep FixSpin IDs private—enter the customer&apos;s mobile number and device category,
+              then verify with the 6-digit OTP from the customer.
+            </p>
+          </div>
+
+          {otpError ? <Alert tone="danger">{otpError}</Alert> : null}
+          {otpMessage ? <Alert tone="success">{otpMessage}</Alert> : null}
+
+          {!otpChallengeId ? (
+            <form onSubmit={handleRequestOtp} className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <Label htmlFor="shop-cust-phone">Customer mobile number</Label>
+                <Input
+                  id="shop-cust-phone"
+                  type="tel"
+                  required
+                  placeholder="9876543210"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="shop-cust-cat">Device category</Label>
+                <Select
+                  id="shop-cust-cat"
+                  value={lookupCategory}
+                  onChange={(e) => setLookupCategory(e.target.value)}
+                >
+                  <option value="all">All Categories</option>
+                  {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex items-end">
+                <Button type="submit" disabled={busy} className="w-full sm:w-auto">
+                  {busy ? "Sending..." : "Send OTP"}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <Label htmlFor="shop-otp-code">Customer 6-digit OTP</Label>
+                <Input
+                  id="shop-otp-code"
+                  inputMode="numeric"
+                  required
+                  placeholder="123456"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                />
+              </div>
+              <div className="flex items-end gap-2 sm:col-span-2">
+                <Button type="submit" disabled={busy}>
+                  {busy ? "Verifying..." : "Verify OTP & Show Devices"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setOtpChallengeId(null);
+                    setOtpCode("");
+                  }}
+                >
+                  Change number
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {otpDevices.length > 0 ? (
+            <ul className="space-y-2 border-t border-slate-100 pt-3">
+              {otpDevices.map((d) => (
+                <li
+                  key={d.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 p-3"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">
+                      {d.brand} {d.model}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {CATEGORY_LABELS[d.category as DeviceCategory] ?? d.category} •{" "}
+                      <span className="font-mono">{d.fixspinId}</span>
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Link
+                      href={`/devices/${encodeURIComponent(d.fixspinId)}`}
+                      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-50"
+                    >
+                      View Passport
+                    </Link>
+                    <Link
+                      href={`/repairs?deviceId=${encodeURIComponent(d.id)}&grantId=${encodeURIComponent(d.grantId)}`}
+                      className="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                    >
+                      Start Repair
+                    </Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card className="space-y-3">
         <h2 className="text-base font-semibold text-slate-900">Active Granted Devices</h2>

@@ -111,6 +111,7 @@ export async function ensureIndexes(db: Db): Promise<void> {
 
   await Promise.all([
     db.collection("users").createIndex({ emailNormalized: 1 }, { unique: true }),
+    db.collection("users").createIndex({ phoneHash: 1 }),
     db.collection("users").createIndex({ role: 1 }),
     db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
     db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),

@@ -7,7 +7,8 @@ import {
   getRequestId,
   toErrorResponse
 } from "@/lib/request-context";
-import { getPublicConfig, isMongoConfigured } from "@/lib/env";
+import { getPublicConfig, getServerSecrets, isMongoConfigured } from "@/lib/env";
+import { hashPhoneNumber, maskPhoneNumber, normalizePhoneNumber } from "@/lib/phone";
 import { runInMongoTransaction } from "@/lib/db/mongo";
 import { writeAuditLog } from "@/lib/db/audit";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -21,6 +22,7 @@ import {
 const SignupSchema = z.object({
   displayName: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
   email: z.string().trim().email("Enter a valid email address").max(254),
+  phone: z.string().trim().max(20).optional(),
   password: z.string().min(8, "Password must be at least 8 characters").max(128),
   accountType: z.enum(["person", "shop"]).default("person"),
   shopName: z.string().trim().max(120).optional(),
@@ -108,6 +110,11 @@ export async function POST(req: Request) {
       const now = new Date();
       const userId = randomUUID();
       const role = input.accountType === "shop" ? "shop_admin" : "customer";
+      const normalizedPhone = input.phone ? normalizePhoneNumber(input.phone) : null;
+      const hmacKeyHex = getServerSecrets().hmacKeyHex;
+      const phoneHash =
+        normalizedPhone && hmacKeyHex ? hashPhoneNumber(normalizedPhone, hmacKeyHex) : null;
+      const phoneMasked = normalizedPhone ? maskPhoneNumber(normalizedPhone) : null;
 
       await txDb.collection("users").insertOne(
         {
@@ -118,7 +125,8 @@ export async function POST(req: Request) {
           passwordHash,
           role,
           displayName: input.displayName.trim(),
-          phoneMasked: null,
+          phoneHash,
+          phoneMasked,
           preferredLocale: cfg.locale,
           preferredTimezone: cfg.timeZone,
           isAnonymized: false,

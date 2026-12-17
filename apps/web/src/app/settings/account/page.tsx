@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { isMongoConfigured } from "@/lib/env";
 import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SecondaryEmailSettings } from "@/components/secondary-email-settings";
+import { PhoneSettingsCard } from "@/components/phone-settings-card";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { Card } from "@/components/ui/primitives";
 
@@ -23,9 +24,14 @@ export default async function AccountSettingsPage() {
     redirect("/login");
   }
 
-  const contact = await db
-    .collection<{ email: string; verifiedAt: Date | null }>("profile_contact_emails")
-    .findOne({ userId: actor.id });
+  const [contact, userDoc] = await Promise.all([
+    db
+      .collection<{ email: string; verifiedAt: Date | null }>("profile_contact_emails")
+      .findOne({ userId: actor.id }),
+    db
+      .collection<{ phoneMasked: string | null }>("users")
+      .findOne({ id: actor.id }, { projection: { phoneMasked: 1 } })
+  ]);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -33,6 +39,8 @@ export default async function AccountSettingsPage() {
         <h1 className="text-2xl font-bold text-slate-900">Account settings</h1>
         <p className="mt-1 text-sm text-slate-600">Sign-in email: {actor.email}</p>
       </div>
+
+      <PhoneSettingsCard initialPhoneMasked={userDoc?.phoneMasked ?? null} />
 
       <SecondaryEmailSettings
         initialEmail={contact?.email ?? null}

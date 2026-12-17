@@ -12,9 +12,11 @@ export type UserRole = z.infer<typeof UserRoleSchema>;
 export const DeviceCategorySchema = z.enum([
   "smartphone",
   "laptop",
+  "desktop_pc",
   "tablet",
   "smartwatch",
   "television",
+  "washing_machine",
   "appliance",
   "other"
 ]);

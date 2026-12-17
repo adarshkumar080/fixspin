@@ -14,9 +14,11 @@ export const MESSAGES_EN = {
 export const CATEGORY_LABELS: Record<DeviceCategory, string> = {
   smartphone: "Smartphone",
   laptop: "Laptop",
+  desktop_pc: "PC / Desktop",
   tablet: "Tablet",
   smartwatch: "Smartwatch",
   television: "Television",
+  washing_machine: "Washing Machine",
   appliance: "Appliance",
   other: "Other"
 };

@@ -22,8 +22,7 @@ jobs:
     timeout-minutes: 20
     env:
       CI: true
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      MONGODB_DB_NAME: fixspin_ci
       NEXT_PUBLIC_APP_URL: http://localhost:3000
 
     steps:

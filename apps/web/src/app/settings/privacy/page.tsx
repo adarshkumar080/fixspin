@@ -1,13 +1,14 @@
 import { redirect } from "next/navigation";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { PrivacyControlsClient } from "@/components/privacy-controls-client";
 import { Alert } from "@/components/ui/primitives";
 
+export const dynamic = "force-dynamic";
+
 export default async function PrivacySettingsPage() {
-  const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Privacy &amp; Data Controls</h1>
@@ -16,12 +17,8 @@ export default async function PrivacySettingsPage() {
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor } = await getOptionalAuthenticatedActor();
+  if (!actor) {
     redirect("/login");
   }
 

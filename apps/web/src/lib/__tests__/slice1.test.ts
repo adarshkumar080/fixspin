@@ -1,20 +1,41 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { PGlite } from "@electric-sql/pglite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Db } from "mongodb";
 import { formatFixSpinId, validateFixSpinId } from "@fixspin/shared";
+import { createMemoryMongoDb, seedTestUser } from "@/lib/__tests__/mongo-memory-db";
 import {
-  asAuthenticatedUser,
-  bootTestPostgres,
-  createTestUser
-} from "@/lib/__tests__/pglite-helper";
-import { registerDeviceWithRetry, type DeviceTxPort } from "@/lib/services/device-service";
-import { withIdempotency, type IdempotencyStore } from "@/lib/services/idempotency";
+  getDevicePassportByFixSpinId,
+  listMyDevices,
+  registerDeviceInMongo,
+  registerDeviceWithRetry,
+  updateOwnedDevice,
+  type DeviceTxPort
+} from "@/lib/services/device-service";
+import { createMongoIdempotencyStore, withIdempotency } from "@/lib/services/idempotency";
+import {
+  createUserSession,
+  getUserFromSessionToken,
+  hashPassword,
+  revokeSessionToken,
+  verifyPassword
+} from "@/lib/auth/session";
+
+const activeDbRef: { db: Db | null } = { db: null };
+
+vi.mock("@/lib/db/mongo", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/mongo")>();
+  return {
+    ...actual,
+    getDb: async () => activeDbRef.db!,
+    runInMongoTransaction: async <T>(fn: (db: Db) => Promise<T>) => fn(activeDbRef.db!)
+  };
+});
 
 const ALICE_ID = "11111111-1111-4111-8111-111111111111";
 const BOB_ID = "22222222-2222-4222-8222-222222222222";
 const ADMIN_ID = "99999999-9999-4999-8999-999999999999";
 
-describe("Slice 1 — Foundation, Auth/Roles, Device Registration & RLS", () => {
-  let db: PGlite;
+describe("Slice 1 — MongoDB Foundation, Sessions, Roles & Device Registration", () => {
+  let db: Db;
 
   beforeEach(async () => {
     process.env.FIXSPIN_ENCRYPTION_KEY =
@@ -22,11 +43,15 @@ describe("Slice 1 — Foundation, Auth/Roles, Device Registration & RLS", () => 
     process.env.FIXSPIN_IDENTIFIER_HMAC_KEY =
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     process.env.FIXSPIN_ENCRYPTION_KEY_VERSION = "v1";
+    process.env.FIXSPIN_SESSION_SECRET =
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-    db = await bootTestPostgres(["202612060001_slice1_foundation.sql"]);
-    await createTestUser(db, { id: ALICE_ID, email: "alice@test.in", displayName: "Alice" });
-    await createTestUser(db, { id: BOB_ID, email: "bob@test.in", displayName: "Bob" });
-    await createTestUser(db, {
+    db = await createMemoryMongoDb("fixspin_slice1");
+    activeDbRef.db = db;
+
+    await seedTestUser(db, { id: ALICE_ID, email: "alice@test.in", displayName: "Alice" });
+    await seedTestUser(db, { id: BOB_ID, email: "bob@test.in", displayName: "Bob" });
+    await seedTestUser(db, {
       id: ADMIN_ID,
       email: "admin@test.in",
       displayName: "Admin",
@@ -34,40 +59,27 @@ describe("Slice 1 — Foundation, Auth/Roles, Device Registration & RLS", () => 
     });
   });
 
-  afterEach(async () => {
-    if (db) {
-      await db.close();
-    }
+  it("hashes passwords safely and manages HttpOnly session lifecycle", async () => {
+    const hash = hashPassword("FixSpin#2026");
+    expect(verifyPassword("FixSpin#2026", hash)).toBe(true);
+    expect(verifyPassword("WrongPass!", hash)).toBe(false);
+
+    const session = await createUserSession(db, ALICE_ID);
+    const loaded = await getUserFromSessionToken(db, session.token);
+    expect(loaded?.id).toBe(ALICE_ID);
+    expect(loaded?.role).toBe("customer");
+
+    await revokeSessionToken(db, session.token);
+    const afterRevoke = await getUserFromSessionToken(db, session.token);
+    expect(afterRevoke).toBeNull();
   });
 
-  function makePgTxPort(): DeviceTxPort {
-    return {
-      async registerDeviceTx(params) {
-        const res = await db.query<{ id: string }>(
-          `SELECT public.register_device_tx($1::uuid, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10) AS id`,
-          [
-            params.actorId,
-            params.fixspinId,
-            params.regionCode,
-            params.category,
-            params.brand,
-            params.model,
-            params.modelNumber,
-            JSON.stringify(params.specs),
-            JSON.stringify(params.encryptedIdentifiers),
-            params.requestId
-          ]
-        );
-        return res.rows[0]!.id;
-      }
-    };
-  }
-
   it("registers a device atomically with encrypted identifier and isolates it from a second customer", async () => {
-    const reg = await registerDeviceWithRetry({
-      txPort: makePgTxPort(),
+    const reg = await registerDeviceInMongo({
+      db,
       actorId: ALICE_ID,
       actorRole: "customer",
+      idempotencyKey: null,
       requestId: "req-1",
       rawInput: {
         category: "smartphone",
@@ -79,65 +91,78 @@ describe("Slice 1 — Foundation, Auth/Roles, Device Registration & RLS", () => 
       }
     });
 
-    expect(validateFixSpinId(reg.fixspinId).valid).toBe(true);
+    expect(validateFixSpinId(reg.body.fixspinId).valid).toBe(true);
 
-    // Alice (owner) can read device & masked last4 metadata
-    const aliceDevices = await asAuthenticatedUser(db, ALICE_ID, async (tx) => {
-      const r = await tx.query<{ fixspin_id: string }>(
-        `SELECT fixspin_id FROM public.devices WHERE id = $1`,
-        [reg.deviceId]
-      );
-      return r.rows;
+    // Alice (owner) reads passport & sees ONLY masked identifier (never ciphertext/hmac)
+    const alicePassport = await getDevicePassportByFixSpinId({
+      db,
+      actorId: ALICE_ID,
+      actorRole: "customer",
+      rawFixSpinId: reg.body.fixspinId,
+      requestId: "req-read-alice"
     });
-    expect(aliceDevices).toHaveLength(1);
-    expect(aliceDevices[0]!.fixspin_id).toBe(reg.fixspinId);
+    expect(alicePassport.fixspinId).toBe(reg.body.fixspinId);
+    expect(alicePassport.accessMode).toBe("owner");
+    expect(alicePassport.identifiers).toHaveLength(1);
+    expect(alicePassport.identifiers[0]!.maskedValue).toContain("0123");
+    const serialized = JSON.stringify(alicePassport);
+    expect(serialized).not.toContain("351234567890123");
+    expect(serialized).not.toContain("ciphertext");
+    expect(serialized).not.toContain("hmacSha256");
 
-    const aliceIdentMeta = await asAuthenticatedUser(db, ALICE_ID, async (tx) => {
-      const r = await tx.query<{ last4: string; identifier_type: string }>(
-        `SELECT identifier_type, last4 FROM public.device_identifiers WHERE device_id = $1`,
-        [reg.deviceId]
-      );
-      return r.rows;
-    });
-    expect(aliceIdentMeta[0]).toEqual({ identifier_type: "imei", last4: "0123" });
+    // Bob (second customer) sees zero devices and cannot read or update Alice's device
+    const bobList = await listMyDevices({ db, actorId: BOB_ID });
+    expect(bobList.items).toHaveLength(0);
 
-    // Authenticated client cannot select raw ciphertext column
     await expect(
-      asAuthenticatedUser(db, ALICE_ID, async (tx) => {
-        return tx.query(`SELECT ciphertext FROM public.device_identifiers`);
+      getDevicePassportByFixSpinId({
+        db,
+        actorId: BOB_ID,
+        actorRole: "customer",
+        rawFixSpinId: reg.body.fixspinId,
+        requestId: "req-read-bob"
       })
-    ).rejects.toThrow(/permission denied/i);
+    ).rejects.toThrow("Not found or access not granted.");
 
-    // Bob (second customer) sees zero rows across devices, identifiers, and ownerships
-    const bobDevices = await asAuthenticatedUser(db, BOB_ID, async (tx) => {
-      return (await tx.query(`SELECT id FROM public.devices`)).rows;
-    });
-    expect(bobDevices).toHaveLength(0);
-
-    const bobIdents = await asAuthenticatedUser(db, BOB_ID, async (tx) => {
-      return (await tx.query(`SELECT id, last4 FROM public.device_identifiers`)).rows;
-    });
-    expect(bobIdents).toHaveLength(0);
-
-    const bobOwn = await asAuthenticatedUser(db, BOB_ID, async (tx) => {
-      return (await tx.query(`SELECT id FROM public.device_ownerships`)).rows;
-    });
-    expect(bobOwn).toHaveLength(0);
-
-    // Bob cannot update Alice's device
-    const bobUpdate = await asAuthenticatedUser(db, BOB_ID, async (tx) => {
-      return tx.query(`UPDATE public.devices SET brand = 'Hacked' WHERE id = $1 RETURNING id`, [
-        reg.deviceId
-      ]);
-    });
-    expect(bobUpdate.rows).toHaveLength(0);
+    await expect(
+      updateOwnedDevice({
+        db,
+        actorId: BOB_ID,
+        rawFixSpinId: reg.body.fixspinId,
+        rawInput: { brand: "Hacked" }
+      })
+    ).rejects.toThrow("Not found or access not granted.");
   });
 
   it("retries FixSpin ID generation on collision and remains collision-safe under concurrent calls", async () => {
     const fixedFirst = formatFixSpinId("IN", "23456789");
     const fixedSecond = formatFixSpinId("IN", "3456789A");
+
+    const makeMemoryTxPort = (): DeviceTxPort => ({
+      async registerDeviceTx(params) {
+        const now = new Date();
+        const id = `dev-${params.fixspinId}-${Math.random()}`;
+        await db.collection("devices").insertOne({
+          id,
+          fixspinId: params.fixspinId,
+          regionCode: params.regionCode,
+          category: params.category,
+          brand: params.brand,
+          model: params.model,
+          modelNumber: params.modelNumber,
+          specs: params.specs,
+          status: "active",
+          verificationState: "unverified",
+          createdBy: params.actorId,
+          createdAt: now,
+          updatedAt: now
+        });
+        return id;
+      }
+    });
+
     await registerDeviceWithRetry({
-      txPort: makePgTxPort(),
+      txPort: makeMemoryTxPort(),
       actorId: ALICE_ID,
       actorRole: "customer",
       requestId: "req-seed",
@@ -145,10 +170,9 @@ describe("Slice 1 — Foundation, Auth/Roles, Device Registration & RLS", () => 
       rawInput: { category: "laptop", brand: "Lenovo", model: "ThinkPad X1" }
     });
 
-    // Second call simulates a collision on attempt 1, then succeeds on attempt 2
     let calls = 0;
     const second = await registerDeviceWithRetry({
-      txPort: makePgTxPort(),
+      txPort: makeMemoryTxPort(),
       actorId: BOB_ID,
       actorRole: "customer",
       requestId: "req-retry",
@@ -162,75 +186,59 @@ describe("Slice 1 — Foundation, Auth/Roles, Device Registration & RLS", () => 
     expect(calls).toBe(2);
     expect(second.fixspinId).toBe(fixedSecond);
 
-    // Concurrent batch of 15 registrations all succeed with distinct FixSpin IDs
     const batch = await Promise.all(
       Array.from({ length: 15 }, (_, idx) =>
-        registerDeviceWithRetry({
-          txPort: makePgTxPort(),
+        registerDeviceInMongo({
+          db,
           actorId: idx % 2 === 0 ? ALICE_ID : BOB_ID,
           actorRole: "customer",
+          idempotencyKey: null,
           requestId: `req-concurrent-${idx}`,
           rawInput: { category: "smartphone", brand: "Brand", model: `Model ${idx}` }
         })
       )
     );
-    const uniqueIds = new Set(batch.map((b) => b.fixspinId));
+    const uniqueIds = new Set(batch.map((b) => b.body.fixspinId));
     expect(uniqueIds.size).toBe(15);
   });
 
-  it("blocks self-role escalation, duplicate active ownership, and audit log tampering", async () => {
+  it("blocks non-customer device registration and duplicate active ownership", async () => {
     await expect(
-      asAuthenticatedUser(db, ALICE_ID, async (tx) => {
-        return tx.query(`UPDATE public.profiles SET role = 'platform_admin' WHERE id = $1`, [
-          ALICE_ID
-        ]);
-      })
-    ).rejects.toThrow(/FORBIDDEN/);
-
-    // Non-customer roles cannot register devices via registerDeviceWithRetry
-    await expect(
-      registerDeviceWithRetry({
-        txPort: makePgTxPort(),
+      registerDeviceInMongo({
+        db,
         actorId: ADMIN_ID,
         actorRole: "platform_admin",
+        idempotencyKey: null,
         requestId: "req-bad-role",
         rawInput: { category: "smartphone", brand: "Test", model: "X" }
       })
     ).rejects.toThrow(/Only customer accounts/);
 
-    const reg = await registerDeviceWithRetry({
-      txPort: makePgTxPort(),
+    const reg = await registerDeviceInMongo({
+      db,
       actorId: ALICE_ID,
       actorRole: "customer",
+      idempotencyKey: null,
       requestId: "req-own",
       rawInput: { category: "tablet", brand: "Samsung", model: "Tab S9" }
     });
 
     // Partial unique index enforces 1 active owner per device
     await expect(
-      db.query(
-        `INSERT INTO public.device_ownerships (device_id, owner_id, acquisition_type) VALUES ($1, $2, 'manual_registration')`,
-        [reg.deviceId, BOB_ID]
-      )
-    ).rejects.toThrow();
-
-    // Audit log cannot be updated or deleted
-    await expect(db.query(`DELETE FROM public.audit_logs`)).rejects.toThrow(/IMMUTABLE_RECORD/);
-    await expect(
-      db.query(`UPDATE public.audit_logs SET action = 'tampered'`)
-    ).rejects.toThrow(/IMMUTABLE_RECORD/);
+      db.collection("device_ownerships").insertOne({
+        id: "dup-own-1",
+        deviceId: reg.body.deviceId,
+        ownerId: BOB_ID,
+        acquisitionType: "manual_registration",
+        startedAt: new Date(),
+        endedAt: null,
+        createdAt: new Date()
+      })
+    ).rejects.toThrow(/E11000/);
   });
 
   it("enforces Idempotency-Key replay and rejects mismatched payload reuse", async () => {
-    const map = new Map<string, { requestHash: string; statusCode: number; responseBody: Record<string, unknown> }>();
-    const store: IdempotencyStore = {
-      async get(a, e, k) {
-        return map.get(`${a}:${e}:${k}`) ?? null;
-      },
-      async save(a, e, k, r) {
-        map.set(`${a}:${e}:${k}`, r);
-      }
-    };
+    const store = createMongoIdempotencyStore(db);
 
     let execCount = 0;
     const first = await withIdempotency({

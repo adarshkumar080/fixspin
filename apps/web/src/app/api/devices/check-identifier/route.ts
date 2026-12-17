@@ -9,12 +9,11 @@ import {
 } from "@/lib/request-context";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { requireCryptoConfig } from "@/lib/env";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     await enforceRateLimit({
       key: `check-ident:${actor.id}:${getClientIp(req)}`,
       limit: 15,
@@ -35,19 +34,13 @@ export async function POST(req: Request) {
     const normalized = normalizeIdentifier(parsed.data.value);
     const hmacSha256 = hmacIdentifier(normalized, cryptoCfg.hmacKeyHex);
 
-    const admin = getSupabaseAdminClient();
-    const { count, error } = await admin
-      .from("device_identifiers")
-      .select("id", { count: "exact", head: true })
-      .eq("identifier_type", parsed.data.identifierType)
-      .eq("hmac_sha256", hmacSha256);
-
-    if (error) {
-      throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to verify identifier.", 500);
-    }
+    const match = await db.collection("device_identifiers").findOne(
+      { identifierType: parsed.data.identifierType, hmacSha256 },
+      { projection: { _id: 1 } }
+    );
 
     return NextResponse.json(
-      { duplicateMatch: (count ?? 0) > 0 },
+      { duplicateMatch: Boolean(match) },
       { headers: { "x-request-id": requestId } }
     );
   } catch (err) {

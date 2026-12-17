@@ -7,16 +7,14 @@ import {
   toErrorResponse
 } from "@/lib/request-context";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { lookupDeviceViaSupabase } from "@/lib/services/access-service";
+import { lookupDeviceInMongo } from "@/lib/services/access-service";
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const ip = getClientIp(req);
 
-    // Rate limit per user AND per IP (§3 & §4)
     await enforceRateLimit({
       key: `lookup:user:${actor.id}`,
       limit: 10,
@@ -33,9 +31,8 @@ export async function POST(req: Request) {
       throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
     }
 
-    const admin = getSupabaseAdminClient();
-    const result = await lookupDeviceViaSupabase({
-      admin,
+    const result = await lookupDeviceInMongo({
+      db,
       actorId: actor.id,
       rawInput: body,
       requestId

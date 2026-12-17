@@ -1,7 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getServerSecrets } from "@/lib/env";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getServerSecrets, isMongoConfigured } from "@/lib/env";
+import { getDb } from "@/lib/db/mongo";
 
 interface RazorpayWebhookEvent {
   event?: string;
@@ -30,7 +30,7 @@ function isValidSignature(body: string, signature: string, secret: string): bool
 export async function POST(req: Request) {
   const secrets = getServerSecrets();
   const signature = req.headers.get("x-razorpay-signature");
-  if (!secrets.razorpayWebhookSecret || !signature) {
+  if (!secrets.razorpayWebhookSecret || !signature || !isMongoConfigured()) {
     return NextResponse.json({ error: "Webhook is not configured." }, { status: 503 });
   }
 
@@ -88,16 +88,16 @@ export async function POST(req: Request) {
   const subscriptionStatus = statusByEvent[event.event ?? ""];
   if (!subscriptionStatus) return NextResponse.json({ received: true });
 
-  const admin = getSupabaseAdminClient();
-  const { data: localSubscription, error: lookupError } = await admin
-    .from("razorpay_subscriptions")
-    .select("subject_type, subject_id, plan_code, status")
-    .eq("razorpay_subscription_id", subscription.id)
-    .maybeSingle();
-  if (lookupError) {
-    console.error("[FixSpin] Razorpay webhook subscription lookup failed");
-    return NextResponse.json({ error: "Unable to process webhook." }, { status: 500 });
-  }
+  const db = await getDb();
+  const localSubscription = await db
+    .collection<{
+      subjectType: string;
+      subjectId: string;
+      planCode: string;
+      status: string;
+    }>("razorpay_subscriptions")
+    .findOne({ razorpaySubscriptionId: subscription.id });
+
   if (!localSubscription) {
     return NextResponse.json({ error: "Subscription not found." }, { status: 404 });
   }
@@ -110,28 +110,33 @@ export async function POST(req: Request) {
     return NextResponse.json({ received: true });
   }
 
-  const [{ error: providerUpdateError }, { error: subscriptionUpdateError }] = await Promise.all([
-    admin
-      .from("razorpay_subscriptions")
-      .update({ status: subscription.status ?? subscriptionStatus })
-      .eq("razorpay_subscription_id", subscription.id),
-    admin.from("subscriptions").upsert(
+  const now = new Date();
+  await Promise.all([
+    db.collection("razorpay_subscriptions").updateOne(
+      { razorpaySubscriptionId: subscription.id },
+      { $set: { status: subscription.status ?? subscriptionStatus, updatedAt: now } }
+    ),
+    db.collection("subscriptions").updateOne(
+      { subjectType: localSubscription.subjectType, subjectId: localSubscription.subjectId },
       {
-        subject_type: localSubscription.subject_type,
-        subject_id: localSubscription.subject_id,
-        plan_code: localSubscription.plan_code,
-        status: subscriptionStatus,
-        current_period_end: subscription.current_end
-          ? new Date(subscription.current_end * 1000).toISOString()
-          : null
+        $set: {
+          planCode: localSubscription.planCode,
+          status: subscriptionStatus,
+          currentPeriodEnd: subscription.current_end
+            ? new Date(subscription.current_end * 1000)
+            : null,
+          updatedAt: now
+        },
+        $setOnInsert: {
+          id: randomUUID(),
+          subjectType: localSubscription.subjectType,
+          subjectId: localSubscription.subjectId,
+          createdAt: now
+        }
       },
-      { onConflict: "subject_type,subject_id" }
+      { upsert: true }
     )
   ]);
-  if (providerUpdateError || subscriptionUpdateError) {
-    console.error("[FixSpin] Razorpay webhook subscription update failed");
-    return NextResponse.json({ error: "Unable to process webhook." }, { status: 500 });
-  }
 
   return NextResponse.json({ received: true });
 }

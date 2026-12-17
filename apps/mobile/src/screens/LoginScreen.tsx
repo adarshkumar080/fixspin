@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { MESSAGES_EN } from "@fixspin/shared";
 import { getMobileConfig } from "../lib/config";
-import { getMobileSupabase } from "../lib/api-client";
+import { apiRequest } from "../lib/api-client";
 
 type LoginMode = "person" | "shop";
 
@@ -37,14 +37,10 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => voi
   }, [cfg.apiBaseUrl]);
 
   React.useEffect(() => {
-    if (cfg.configured) {
-      void loadCaptcha();
-    }
-  }, [cfg.configured, loadCaptcha]);
+    void loadCaptcha();
+  }, [loadCaptcha]);
 
   async function handleLogin() {
-    const supabase = getMobileSupabase();
-    if (!supabase) return;
     setError(null);
     if (!challengeToken || !captchaAnswer.trim()) {
       setError("Please solve the quick human check before signing in.");
@@ -53,46 +49,23 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => voi
 
     setBusy(true);
     try {
-      const verifyRes = await fetch(`${cfg.apiBaseUrl.replace(/\/$/, "")}/api/captcha`, {
+      const data = await apiRequest<{ token: string }>({
+        baseUrl: cfg.apiBaseUrl,
+        path: "/api/auth/login",
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeToken, answer: captchaAnswer.trim() })
-      });
-      if (!verifyRes.ok) {
-        const body = (await verifyRes.json().catch(() => ({}))) as {
-          error?: { message?: string };
-        };
-        setError(body.error?.message ?? "Incorrect verification answer.");
-        void loadCaptcha();
-        return;
-      }
-
-      const { data, error: err } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password
+        body: {
+          email: email.trim(),
+          password,
+          mode,
+          challengeToken,
+          answer: captchaAnswer.trim()
+        }
       });
       void loadCaptcha();
-
-      if (err || !data.session?.access_token || !data.user) {
-        setError(err?.message || "Invalid email or password.");
-        return;
-      }
-
-      if (mode === "shop") {
-        const { data: membership, error: membershipError } = await supabase
-          .from("business_members")
-          .select("id")
-          .eq("user_id", data.user.id)
-          .eq("status", "active")
-          .limit(1)
-          .maybeSingle();
-        if (membershipError || !membership) {
-          setError("This account doesn't have active shop access.");
-          return;
-        }
-      }
-
-      onSignedIn(data.session.access_token);
+      onSignedIn(data.token);
+    } catch (e) {
+      void loadCaptcha();
+      setError(e instanceof Error ? e.message : "Invalid email or password.");
     } finally {
       setBusy(false);
     }
@@ -103,78 +76,68 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => voi
       <Text style={styles.title}>{MESSAGES_EN.brandName}</Text>
       <Text style={styles.subtitle}>{MESSAGES_EN.tagline}</Text>
 
-      {!cfg.configured ? (
-        <View style={styles.warningBox}>
-          <Text style={styles.warningTitle}>Setup required</Text>
-          <Text style={styles.warningText}>
-            Set EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, and EXPO_PUBLIC_API_URL
-            to sign in from mobile.
-          </Text>
+      <View style={styles.form}>
+        <Text style={styles.label}>Continue as</Text>
+        <View style={styles.modeRow}>
+          {(["person", "shop"] as const).map((value) => (
+            <TouchableOpacity
+              key={value}
+              style={[styles.modeButton, mode === value && styles.modeSelected]}
+              onPress={() => setMode(value)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: mode === value }}
+            >
+              <Text style={[styles.modeText, mode === value && styles.modeTextSelected]}>
+                {value === "person" ? "Person" : "Shop"}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
-      ) : (
-        <View style={styles.form}>
-          <Text style={styles.label}>Continue as</Text>
-          <View style={styles.modeRow}>
-            {(["person", "shop"] as const).map((value) => (
-              <TouchableOpacity
-                key={value}
-                style={[styles.modeButton, mode === value && styles.modeSelected]}
-                onPress={() => setMode(value)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: mode === value }}
-              >
-                <Text style={[styles.modeText, mode === value && styles.modeTextSelected]}>
-                  {value === "person" ? "Person" : "Shop"}
-                </Text>
-              </TouchableOpacity>
-            ))}
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        <Text style={styles.label}>Email</Text>
+        <TextInput
+          style={styles.input}
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          value={email}
+          onChangeText={setEmail}
+          accessibilityLabel="Email"
+        />
+        <Text style={styles.label}>Password</Text>
+        <TextInput
+          style={styles.input}
+          secureTextEntry
+          autoComplete="current-password"
+          value={password}
+          onChangeText={setPassword}
+          accessibilityLabel="Password"
+        />
+        <View style={styles.captchaBox}>
+          <View style={styles.captchaHeader}>
+            <Text style={styles.label}>Human check: {question}</Text>
+            <TouchableOpacity onPress={() => void loadCaptcha()}>
+              <Text style={styles.refreshText}>Refresh</Text>
+            </TouchableOpacity>
           </View>
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-          <Text style={styles.label}>Email</Text>
           <TextInput
             style={styles.input}
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            value={email}
-            onChangeText={setEmail}
-            accessibilityLabel="Email"
+            keyboardType="number-pad"
+            placeholder="Answer"
+            value={captchaAnswer}
+            onChangeText={setCaptchaAnswer}
+            accessibilityLabel="Human check answer"
           />
-          <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.input}
-            secureTextEntry
-            autoComplete="current-password"
-            value={password}
-            onChangeText={setPassword}
-            accessibilityLabel="Password"
-          />
-          <View style={styles.captchaBox}>
-            <View style={styles.captchaHeader}>
-              <Text style={styles.label}>Human check: {question}</Text>
-              <TouchableOpacity onPress={() => void loadCaptcha()}>
-                <Text style={styles.refreshText}>Refresh</Text>
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
-              placeholder="Answer"
-              value={captchaAnswer}
-              onChangeText={setCaptchaAnswer}
-              accessibilityLabel="Human check answer"
-            />
-          </View>
-          <TouchableOpacity
-            style={styles.button}
-            onPress={handleLogin}
-            disabled={busy}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>{busy ? "Signing in..." : "Sign in"}</Text>
-          </TouchableOpacity>
         </View>
-      )}
+        <TouchableOpacity
+          style={styles.button}
+          onPress={() => void handleLogin()}
+          disabled={busy}
+          accessibilityRole="button"
+        >
+          <Text style={styles.buttonText}>{busy ? "Signing in..." : "Sign in"}</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -183,15 +146,6 @@ const styles = StyleSheet.create({
   container: { gap: 12 },
   title: { fontSize: 24, fontWeight: "700", color: "#0f172a" },
   subtitle: { fontSize: 14, color: "#475569" },
-  warningBox: {
-    borderWidth: 1,
-    borderColor: "#fcd34d",
-    backgroundColor: "#fffbeb",
-    padding: 12,
-    borderRadius: 8
-  },
-  warningTitle: { fontWeight: "700", color: "#78350f", marginBottom: 4 },
-  warningText: { fontSize: 13, color: "#78350f" },
   form: { gap: 10 },
   modeRow: { flexDirection: "row", gap: 8 },
   modeButton: {

@@ -4,10 +4,9 @@ export function SetupRequiredBanner({ context }: { context: string }) {
   return (
     <Alert tone="warning" title="Setup required">
       <p>
-        {context} requires Supabase credentials (<code>NEXT_PUBLIC_SUPABASE_URL</code>,{" "}
-        <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, and server-side keys in{" "}
-        <code>.env.local</code>). See <code>.env.example</code> and{" "}
-        <code>docs/DECISIONS.md</code>.
+        {context} requires a configured MongoDB connection string (<code>MONGODB_URI</code> with
+        your Atlas database password and server encryption keys in <code>apps/web/.env.local</code>
+        ). See <code>.env.example</code> and <code>README.md</code>.
       </p>
     </Alert>
   );

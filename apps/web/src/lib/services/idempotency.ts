@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
+import type { Db } from "mongodb";
 import { AppError, ERROR_CODES } from "@fixspin/shared";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 export function hashRequestPayload(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload ?? {})).digest("hex");
@@ -22,35 +22,37 @@ export interface IdempotencyStore {
   ): Promise<void>;
 }
 
-export function createSupabaseIdempotencyStore(admin: SupabaseClient): IdempotencyStore {
+export function createMongoIdempotencyStore(db: Db): IdempotencyStore {
   return {
     async get(actorId, endpoint, key) {
-      const { data } = await admin
-        .from("idempotency_keys")
-        .select("request_hash, status_code, response_body")
-        .eq("actor_id", actorId)
-        .eq("endpoint", endpoint)
-        .eq("key", key)
-        .maybeSingle();
+      const doc = await db.collection<{
+        requestHash: string;
+        statusCode: number;
+        responseBody: Record<string, unknown>;
+      }>("idempotency_keys").findOne({ actorId, endpoint, key });
 
-      if (!data) return null;
+      if (!doc) return null;
       return {
-        requestHash: data.request_hash as string,
-        statusCode: data.status_code as number,
-        responseBody: data.response_body as Record<string, unknown>
+        requestHash: doc.requestHash,
+        statusCode: doc.statusCode,
+        responseBody: doc.responseBody
       };
     },
     async save(actorId, endpoint, key, record) {
-      await admin.from("idempotency_keys").upsert(
+      await db.collection("idempotency_keys").updateOne(
+        { actorId, endpoint, key },
         {
-          actor_id: actorId,
-          endpoint,
-          key,
-          request_hash: record.requestHash,
-          status_code: record.statusCode,
-          response_body: record.responseBody
+          $set: {
+            actorId,
+            endpoint,
+            key,
+            requestHash: record.requestHash,
+            statusCode: record.statusCode,
+            responseBody: record.responseBody,
+            createdAt: new Date()
+          }
         },
-        { onConflict: "actor_id,endpoint,key" }
+        { upsert: true }
       );
     }
   };

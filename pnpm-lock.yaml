@@ -194,24 +194,18 @@ importers:
       '@fixspin/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@supabase/supabase-js':
-        specifier: ^2.49.1
-        version: 2.120.0
       expo:
         specifier: ~53.0.0
-        version: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+        version: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
       expo-camera:
         specifier: ~16.1.5
-        version: 16.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
+        version: 16.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
       react:
         specifier: 19.0.0
         version: 19.0.0
       react-native:
         specifier: 0.79.2
         version: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
-      react-native-webview:
-        specifier: ~13.13.5
-        version: 13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
     devDependencies:
       '@eslint/js':
         specifier: ^9.22.0
@@ -237,15 +231,12 @@ importers:
       '@fixspin/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@supabase/ssr':
-        specifier: ^0.6.1
-        version: 0.6.1(@supabase/supabase-js@2.120.0)
-      '@supabase/supabase-js':
-        specifier: ^2.49.1
-        version: 2.120.0
       lucide-react:
         specifier: ^0.479.0
         version: 0.479.0(react@19.3.1)
+      mongodb:
+        specifier: ^7.10.0
+        version: 7.10.0
       next:
         specifier: ^15.3.3
         version: 15.5.29(@babel/core@7.29.17(supports-color@7.2.0))(@playwright/test@1.65.2)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -262,9 +253,6 @@ importers:
         specifier: ^3.24.2
         version: 3.25.76
     devDependencies:
-      '@electric-sql/pglite':
-        specifier: ^0.3.3
-        version: 0.3.16
       '@eslint/eslintrc':
         specifier: ^3.3.7
         version: 3.3.7(supports-color@7.2.0)
@@ -835,9 +823,6 @@ packages:
     resolution: {integrity: sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q==}
     engines: {node: '>=6.9.0'}
 
-  '@electric-sql/pglite@0.3.16':
-    resolution: {integrity: sha512-mZkZfOd9OqTMHsK+1cje8OSzfAQcpD7JmILXTl5ahdempjUDdmg4euf1biDex5/LfQIDJ3gvCu6qDgdnDxfJmA==}
-
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
 
@@ -1361,6 +1346,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
+  '@mongodb-js/saslprep@1.6.5':
+    resolution: {integrity: sha512-MTNAZgvIvwTvtlrO2kvvdbI2NsGwBsEvBgTOSu8QelLlqbILl5xu7HyketKDgbvfsKFVkCTbAbZrWZKEuJlJsw==}
+
   '@next/env@15.5.29':
     resolution: {integrity: sha512-9SrTiTsgORa+KfhlXXAGC1eSs847E+d2MQTPUX+n7R5XA8g/B6ZitfL6GoYHNMLwG3Hzs1wjDH0/ME5WrGMqBQ==}
 
@@ -1678,43 +1666,6 @@ packages:
   '@sinonjs/fake-timers@10.3.0':
     resolution: {integrity: sha512-V4BG07kuYSUkTCSBHG8G8TNhM+F19jXFWnQtzj+we8DrkpSBCee9Z3Ms8yiGer/dlmhe35/Xdgyo3/0rQKg7YA==}
 
-  '@supabase/auth-js@2.120.0':
-    resolution: {integrity: sha512-gORJ9uYl2pmREaLi54wGWeFisPibvbYPEzMrzH1DKbdGBDiDRJ1Us0nVGkwCBQ9xt24ETD5TO+3tjKHaVNd2Gg==}
-    engines: {node: '>=22.0.0'}
-
-  '@supabase/functions-js@2.120.0':
-    resolution: {integrity: sha512-67++k8ZFik1Yg4101cuCJ0hrYKyFMZTjUaqrq+l2fFk1EEfeyiBkiTBeGjSEvJKp+3PtNsFT6YuXFIElHSRp+w==}
-    engines: {node: '>=22.0.0'}
-
-  '@supabase/phoenix@0.4.5':
-    resolution: {integrity: sha512-aAn9H9ovVyeApKy11OWOrrOGq8DV68yWeH4ud2lN9fzn4aO8Zb5GLL9m1pUg9nLqIcT+ZDfAcsZe0E/nqdv2lw==}
-
-  '@supabase/postgrest-js@2.120.0':
-    resolution: {integrity: sha512-ApkAXcTuDEFqbOqHt0hjxvK/+bp7uUJ11xoDJeeoVpMmGy//O9+ubeFQIboo0aV8q32QU6IhChNB8g2WGVrMBw==}
-    engines: {node: '>=22.0.0'}
-
-  '@supabase/realtime-js@2.120.0':
-    resolution: {integrity: sha512-7cR0pLGlc4hVNROTNeF0WidA+s/UgHKDqADY0fYdCif2rhQxkPmLYIwFnStkI+l9F4tbK+8LX0lsI671a/97Mw==}
-    engines: {node: '>=22.0.0'}
-
-  '@supabase/ssr@0.6.1':
-    resolution: {integrity: sha512-QtQgEMvaDzr77Mk3vZ3jWg2/y+D8tExYF7vcJT+wQ8ysuvOeGGjYbZlvj5bHYsj/SpC0bihcisnwPrM4Gp5G4g==}
-    peerDependencies:
-      '@supabase/supabase-js': ^2.43.4
-
-  '@supabase/storage-js@2.120.0':
-    resolution: {integrity: sha512-NzjmKCVs8WLrvxCoNM1ubIdxT1rOv3X9CtBp3u6/FhhFxJfbGEd56Z92LyfurBcGRv5avVgrnO4O8hS1tL7UNw==}
-    engines: {node: '>=22.0.0'}
-
-  '@supabase/supabase-js@2.120.0':
-    resolution: {integrity: sha512-OYTEJXaNElU3rx1lyIIsaA2kiGGN0yKDCWRhoYfL528hHyHAjiHaQw8Hulte+xRTaUkYLOCs2USyaGiL9xgRlA==}
-    engines: {node: '>=22.0.0'}
-    peerDependencies:
-      '@opentelemetry/api': '>=1.0.0'
-    peerDependenciesMeta:
-      '@opentelemetry/api':
-        optional: true
-
   '@swc/helpers@0.5.15':
     resolution: {integrity: sha512-JQ5TuMi45Owi4/BIMAJBoSQoOJu12oOk/gADqlcUL9JEdHB8vyjUSsxqeNXnmXHjYKMi2WcYtezGEEhqUI/E2g==}
 
@@ -1864,6 +1815,12 @@ packages:
 
   '@types/stack-utils@2.0.3':
     resolution: {integrity: sha512-9aEbYZ3TbYMznPdcdr3SmIrLXwC/AKZXQeCf9Pgao5CKb8CyHuEX5jzWPTkvregvhRJHcpRO6BFoGW9ycaOkYw==}
+
+  '@types/webidl-conversions@7.0.3':
+    resolution: {integrity: sha512-CiJJvcRtIgzadHCYXw7dqEnMNRjhGZlYK05Mj9OyktqV8uVT8fD2BFOB7S1uwBE3Kj2Z+4UyPmFw/Ixgw/LAlA==}
+
+  '@types/whatwg-url@13.0.0':
+    resolution: {integrity: sha512-N8WXpbE6Wgri7KUSvrmQcqrMllKZ9uxkYWMt+mCSGwNc0Hsw9VQTW7ApqI4XNrx6/SaM2QQJCzMPDEXE058s+Q==}
 
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
@@ -2348,6 +2305,10 @@ packages:
   bser@2.1.2:
     resolution: {integrity: sha512-V2o8YS2EhrKMO9AumnkK0ynynfFlsajpYupwq7S46H5mhcanwxDkNTw3K67wPIcKTH1ffkA4vhMOtAc7gRmPZw==}
 
+  bson@7.3.4:
+    resolution: {integrity: sha512-eb33j2Ha6xgygjJ8bhI3sYaI9cLAbSaopZLRJQ5/rxk32XyBSoVVcbeHIzVGJx1SyQpyyoElkoEZgQrg+RVVoA==}
+    engines: {node: '>=20.19.0'}
+
   buffer-from@1.1.2:
     resolution: {integrity: sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ==}
 
@@ -2500,10 +2461,6 @@ packages:
 
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
-
-  cookie@1.1.1:
-    resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
-    engines: {node: '>=18'}
 
   core-js-compat@3.51.0:
     resolution: {integrity: sha512-52r6fkXgxv4GLMjmFcMWRx7X9bw071xTTdrDcdyPGRqU2oE+9pCG0bAOMifSBdLw0JRBZKEF0q3B55qPlLuE8g==}
@@ -3154,10 +3111,6 @@ packages:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
 
-  iceberg-js@0.8.1:
-    resolution: {integrity: sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==}
-    engines: {node: '>=20.0.0'}
-
   ieee754@1.2.1:
     resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
 
@@ -3673,6 +3626,9 @@ packages:
   memoize-one@5.2.1:
     resolution: {integrity: sha512-zYiwtZUcYyXKo/np96AGZAckk+FWWsUdJ3cHGGmld7+AhvcWmQyGCYUh1hc4Q/pkOhb65dQR/pqCyK0cOaHz4Q==}
 
+  memory-pager@1.5.0:
+    resolution: {integrity: sha512-ZS4Bp4r/Zoeq6+NLJpP+0Zzm0pR8whtGPf1XExKLJBAczGMnSi3It14OiNCStjQjM6NU1okjQGSxgEZN8eBYKg==}
+
   merge-stream@2.0.0:
     resolution: {integrity: sha512-abv/qOcuPfk3URPfDzmZU1LKmuw8kT+0nIHvKrKgFrwifol/doWcdA4ZqsWQ8ENrFKkd67Mfpo/LovbIUsbt3w==}
 
@@ -3789,6 +3745,37 @@ packages:
     resolution: {integrity: sha512-vVqVZQyf3WLx2Shd0qJ9xuvqgAyKPLAiqITEtqW0oIUjzo3PePDd6fW9iFz30ef7Ysp/oiWqbhszeGWW2T6Gzw==}
     engines: {node: '>=10'}
     hasBin: true
+
+  mongodb-connection-string-url@7.0.3:
+    resolution: {integrity: sha512-5I/pX3C2gPEz1EDdYMdZwBx1b/jE/f+J+KItSUJ02uQZ66bbe7kHKjv2uqCHJWaMCagem3dyfWqoAcv+XYZ6aw==}
+    engines: {node: '>=20.19.0'}
+
+  mongodb@7.10.0:
+    resolution: {integrity: sha512-BQuCo2KC+3iqWKYDJNMX3m/v5brHryW8HFzNLhZ0JVhfAxmAYd9n7bnFrbUj01vhQB6jc3EibillgxioT9ruxw==}
+    engines: {node: '>=20.19.0'}
+    peerDependencies:
+      '@aws-sdk/credential-providers': ^3.806.0
+      '@mongodb-js/zstd': ^7.0.0
+      gcp-metadata: ^7.0.1
+      kerberos: ^7.0.0
+      mongodb-client-encryption: ^7.2.0
+      snappy: ^7.3.2
+      socks: ^2.8.6
+    peerDependenciesMeta:
+      '@aws-sdk/credential-providers':
+        optional: true
+      '@mongodb-js/zstd':
+        optional: true
+      gcp-metadata:
+        optional: true
+      kerberos:
+        optional: true
+      mongodb-client-encryption:
+        optional: true
+      snappy:
+        optional: true
+      socks:
+        optional: true
 
   ms@2.0.0:
     resolution: {integrity: sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==}
@@ -4140,12 +4127,6 @@ packages:
       react: '*'
       react-native: '*'
 
-  react-native-webview@13.13.5:
-    resolution: {integrity: sha512-MfC2B+woL4Hlj2WCzcb1USySKk+SteXnUKmKktOk/H/AQy5+LuVdkPKm8SknJ0/RxaxhZ48WBoTRGaqgR137hw==}
-    peerDependencies:
-      react: '*'
-      react-native: '*'
-
   react-native@0.79.2:
     resolution: {integrity: sha512-AnGzb56JvU5YCL7cAwg10+ewDquzvmgrMddiBM0GAWLwQM/6DJfGd2ZKrMuKKehHerpDDZgG+EY64gk3x3dEkw==}
     engines: {node: '>=18'}
@@ -4403,6 +4384,9 @@ packages:
     resolution: {integrity: sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==}
     engines: {node: '>=0.10.0'}
 
+  sparse-bitfield@3.0.3:
+    resolution: {integrity: sha512-kvzhi7vqKTfkh0PZU+2D2PIllw2ymqJKujUcyPMd9Y75Nv4nPbGJZXNhxsgdQab2BmlDct1YnfQCguEvHr7VsQ==}
+
   sprintf-js@1.0.3:
     resolution: {integrity: sha512-D9cPgkvLlV3t3IzL0D0YLvGA9Ahk4PcvVwUbN0dSGr1aP0Nrt4AEnTUbuGvquEC0mA64Gqt1fzirlRs5ibXx8g==}
 
@@ -4612,6 +4596,10 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
+  tr46@6.0.0:
+    resolution: {integrity: sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==}
+    engines: {node: '>=20'}
+
   ts-api-utils@2.5.0:
     resolution: {integrity: sha512-OJ/ibxhPlqrMM0UiNHJ/0CKQkoKF243/AEmplt3qpRgkW8VG7IfOS41h7V8TjITqdByHzrjcS/2si+y4lIh8NA==}
     engines: {node: '>=18.12'}
@@ -4623,9 +4611,6 @@ packages:
 
   tsconfig-paths@3.15.0:
     resolution: {integrity: sha512-2Ac2RgzDe/cn48GvOe3M+o82pEFewD3UPbyoUHHdKasHwJKjds4fLXWf/Ux5kATBKN20oaFGu+jbElp1pos0mg==}
-
-  tslib@2.8.1:
-    resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
 
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
@@ -4824,12 +4809,20 @@ packages:
     resolution: {integrity: sha512-VlZwKPCkYKxQgeSbH5EyngOmRp7Ww7I9rQLERETtf5ofd9pGeswWiOtogpEO850jziPRarreGxn5QIiTqpb2wA==}
     engines: {node: '>=8'}
 
+  webidl-conversions@8.0.1:
+    resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
+    engines: {node: '>=20'}
+
   whatwg-fetch@3.6.20:
     resolution: {integrity: sha512-EqhiFU6daOA8kpjOWTL0olhVOF3i7OrFzSYiGsEMB8GcXS+RrzauAERX65xMeNWVqxA6HXH2m69Z9LaKKdisfg==}
 
   whatwg-url-without-unicode@8.0.0-3:
     resolution: {integrity: sha512-HoKuzZrUlgpz35YO27XgD28uh/WJH4B0+3ttFqRo//lmq+9T/mIOJ6kqmINI9HpUpz1imRC/nR/lxKpJiv0uig==}
     engines: {node: '>=10'}
+
+  whatwg-url@15.1.0:
+    resolution: {integrity: sha512-2ytDk0kiEj/yu90JOAp44PVPUkO9+jVhyf+SybKlRHSDlvOOZhdPIrr7xTH64l4WixO2cP+wQIcgujkGBPPz6g==}
+    engines: {node: '>=20'}
 
   which-boxed-primitive@1.1.1:
     resolution: {integrity: sha512-TbX3mj8n0odCBFVlY8AxkqcHASw3L60jIuF8jFP78az3C2YhmGvqbHBpAjTRH2/xqYunrJ9g1jSyjCjpoWzIAA==}
@@ -5563,8 +5556,6 @@ snapshots:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
 
-  '@electric-sql/pglite@0.3.16': {}
-
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.9.1
@@ -5931,9 +5922,9 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/vector-icons@14.1.0(expo-font@13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)':
+  '@expo/vector-icons@14.1.0(expo-font@13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)':
     dependencies:
-      expo-font: 13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
+      expo-font: 13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
 
@@ -6171,6 +6162,10 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@mongodb-js/saslprep@1.6.5':
+    dependencies:
+      sparse-bitfield: 3.0.3
 
   '@next/env@15.5.29': {}
 
@@ -6466,43 +6461,6 @@ snapshots:
     dependencies:
       '@sinonjs/commons': 3.0.1
 
-  '@supabase/auth-js@2.120.0':
-    dependencies:
-      tslib: 2.8.1
-
-  '@supabase/functions-js@2.120.0':
-    dependencies:
-      tslib: 2.8.1
-
-  '@supabase/phoenix@0.4.5': {}
-
-  '@supabase/postgrest-js@2.120.0':
-    dependencies:
-      tslib: 2.8.1
-
-  '@supabase/realtime-js@2.120.0':
-    dependencies:
-      '@supabase/phoenix': 0.4.5
-      tslib: 2.8.1
-
-  '@supabase/ssr@0.6.1(@supabase/supabase-js@2.120.0)':
-    dependencies:
-      '@supabase/supabase-js': 2.120.0
-      cookie: 1.1.1
-
-  '@supabase/storage-js@2.120.0':
-    dependencies:
-      iceberg-js: 0.8.1
-      tslib: 2.8.1
-
-  '@supabase/supabase-js@2.120.0':
-    dependencies:
-      '@supabase/auth-js': 2.120.0
-      '@supabase/functions-js': 2.120.0
-      '@supabase/postgrest-js': 2.120.0
-      '@supabase/realtime-js': 2.120.0
-      '@supabase/storage-js': 2.120.0
-
   '@swc/helpers@0.5.15':
     dependencies:
       tslib: 2.9.1
@@ -6641,6 +6599,12 @@ snapshots:
       csstype: 3.2.4
 
   '@types/stack-utils@2.0.3': {}
+
+  '@types/webidl-conversions@7.0.3': {}
+
+  '@types/whatwg-url@13.0.0':
+    dependencies:
+      '@types/webidl-conversions': 7.0.3
 
   '@types/yargs-parser@21.0.3': {}
 
@@ -7187,6 +7151,8 @@ snapshots:
     dependencies:
       node-int64: 0.4.0
 
+  bson@7.3.4: {}
+
   buffer-from@1.1.2: {}
 
   buffer@5.7.1:
@@ -7345,8 +7311,6 @@ snapshots:
       - supports-color
 
   convert-source-map@2.0.0: {}
-
-  cookie@1.1.1: {}
 
   core-js-compat@3.51.0:
     dependencies:
@@ -7849,46 +7813,46 @@ snapshots:
 
   expect-type@1.4.0: {}
 
-  expo-asset@11.1.7(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0):
+  expo-asset@11.1.7(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0):
     dependencies:
       '@expo/image-utils': 0.7.6
-      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
-      expo-constants: 17.1.8(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(supports-color@7.2.0)
+      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo-constants: 17.1.8(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(supports-color@7.2.0)
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
 
-  expo-camera@16.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
+  expo-camera@16.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
       invariant: 2.2.4
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
 
-  expo-constants@17.1.8(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(supports-color@7.2.0):
+  expo-constants@17.1.8(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(supports-color@7.2.0):
     dependencies:
       '@expo/config': 11.0.13(supports-color@7.2.0)
       '@expo/env': 1.0.7(supports-color@7.2.0)
-      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
 
-  expo-file-system@18.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)):
+  expo-file-system@18.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
 
-  expo-font@13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
+  expo-font@13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
       fontfaceobserver: 2.3.0
       react: 19.0.0
 
-  expo-keep-awake@14.1.4(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
+  expo-keep-awake@14.1.4(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
     dependencies:
-      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo: 53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
       react: 19.0.0
 
   expo-modules-autolinking@2.1.15:
@@ -7905,7 +7869,7 @@ snapshots:
     dependencies:
       invariant: 2.2.4
 
-  expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0):
+  expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0):
     dependencies:
       '@babel/runtime': 7.29.17
       '@expo/cli': 0.24.24(supports-color@7.2.0)
@@ -7913,21 +7877,19 @@ snapshots:
       '@expo/config-plugins': 10.1.2(supports-color@7.2.0)
       '@expo/fingerprint': 0.13.4(supports-color@7.2.0)
       '@expo/metro-config': 0.20.18(supports-color@7.2.0)
-      '@expo/vector-icons': 14.1.0(expo-font@13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
+      '@expo/vector-icons': 14.1.0(expo-font@13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
       babel-preset-expo: 13.2.5(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0)
-      expo-asset: 11.1.7(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
-      expo-constants: 17.1.8(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(supports-color@7.2.0)
-      expo-file-system: 18.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))
-      expo-font: 13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
-      expo-keep-awake: 14.1.4(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
+      expo-asset: 11.1.7(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0)
+      expo-constants: 17.1.8(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(supports-color@7.2.0)
+      expo-file-system: 18.1.11(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))
+      expo-font: 13.3.2(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
+      expo-keep-awake: 14.1.4(expo@53.0.27(@babel/core@7.29.17(supports-color@7.2.0))(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
       expo-modules-autolinking: 2.1.15
       expo-modules-core: 2.5.0
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
       react-native-edge-to-edge: 1.6.0(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
       whatwg-url-without-unicode: 8.0.0-3
-    optionalDependencies:
-      react-native-webview: 13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0)
     transitivePeerDependencies:
       - '@babel/core'
       - babel-plugin-react-compiler
@@ -8168,8 +8130,6 @@ snapshots:
       debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
-
-  iceberg-js@0.8.1: {}
 
   ieee754@1.2.1: {}
 
@@ -8661,6 +8621,8 @@ snapshots:
 
   memoize-one@5.2.1: {}
 
+  memory-pager@1.5.0: {}
+
   merge-stream@2.0.0: {}
 
   merge2@1.4.1: {}
@@ -8877,6 +8839,17 @@ snapshots:
       minipass: 7.1.3
 
   mkdirp@1.0.4: {}
+
+  mongodb-connection-string-url@7.0.3:
+    dependencies:
+      '@types/whatwg-url': 13.0.0
+      whatwg-url: 15.1.0
+
+  mongodb@7.10.0:
+    dependencies:
+      '@mongodb-js/saslprep': 1.6.5
+      bson: 7.3.4
+      mongodb-connection-string-url: 7.0.3
 
   ms@2.0.0: {}
 
@@ -9214,13 +9187,6 @@ snapshots:
 
   react-native-edge-to-edge@1.6.0(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
     dependencies:
-      react: 19.0.0
-      react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
-
-  react-native-webview@13.13.5(react-native@0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0))(react@19.0.0):
-    dependencies:
-      escape-string-regexp: 4.0.0
-      invariant: 2.2.4
       react: 19.0.0
       react-native: 0.79.2(@babel/core@7.29.17(supports-color@7.2.0))(@types/react@19.3.3)(react@19.0.0)(supports-color@7.2.0)
 
@@ -9593,6 +9559,10 @@ snapshots:
 
   source-map@0.6.1: {}
 
+  sparse-bitfield@3.0.3:
+    dependencies:
+      memory-pager: 1.5.0
+
   sprintf-js@1.0.3: {}
 
   stable-hash@0.0.5: {}
@@ -9810,6 +9780,10 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
+  tr46@6.0.0:
+    dependencies:
+      punycode: 2.3.1
+
   ts-api-utils@2.5.0(typescript@5.9.3):
     dependencies:
       typescript: 5.9.3
@@ -9822,8 +9796,6 @@ snapshots:
       json5: 1.0.2
       minimist: 1.2.8
       strip-bom: 3.0.0
-
-  tslib@2.8.1: {}
 
   tslib@2.9.1: {}
 
@@ -10044,6 +10016,8 @@ snapshots:
 
   webidl-conversions@5.0.0: {}
 
+  webidl-conversions@8.0.1: {}
+
   whatwg-fetch@3.6.20: {}
 
   whatwg-url-without-unicode@8.0.0-3:
@@ -10051,6 +10025,11 @@ snapshots:
       buffer: 5.7.1
       punycode: 2.3.1
       webidl-conversions: 5.0.0
+
+  whatwg-url@15.1.0:
+    dependencies:
+      tr46: 6.0.0
+      webidl-conversions: 8.0.1
 
   which-boxed-primitive@1.1.1:
     dependencies:

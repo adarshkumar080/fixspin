@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "mongodb";
 import {
   AppError,
   CreateBusinessInputSchema,
@@ -6,10 +8,12 @@ import {
   UpdateBusinessMemberStatusSchema,
   type UserRole
 } from "@fixspin/shared";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { runInMongoTransaction } from "@/lib/db/mongo";
+import { writeAuditLog } from "@/lib/db/audit";
+import { isActiveShopAdmin } from "@/lib/db/permissions";
 
 export async function createBusiness(args: {
-  admin: SupabaseClient;
+  db: Db;
   actorId: string;
   actorRole: UserRole;
   rawInput: unknown;
@@ -31,24 +35,154 @@ export async function createBusiness(args: {
     );
   }
   const input = parsed.data;
-  const { data, error } = await args.admin.rpc("create_business_tx", {
-    p_actor_id: args.actorId,
-    p_name: input.name,
-    p_city: input.city ?? null,
-    p_region_code: input.regionCode,
-    p_request_id: args.requestId
+
+  const businessId = await runInMongoTransaction(async (txDb, session) => {
+    const opts = session ? { session } : undefined;
+    const now = new Date();
+    const id = randomUUID();
+
+    await txDb.collection("businesses").insertOne(
+      {
+        _id: id as unknown as never,
+        id,
+        name: input.name.trim(),
+        city: input.city?.trim() || null,
+        regionCode: input.regionCode.toUpperCase(),
+        status: "active",
+        createdBy: args.actorId,
+        createdAt: now,
+        updatedAt: now
+      },
+      opts
+    );
+
+    const memberId = randomUUID();
+    await txDb.collection("business_members").insertOne(
+      {
+        _id: memberId as unknown as never,
+        id: memberId,
+        businessId: id,
+        userId: args.actorId,
+        memberRole: "shop_admin",
+        status: "active",
+        invitedBy: args.actorId,
+        approvedBy: args.actorId,
+        createdAt: now,
+        updatedAt: now
+      },
+      opts
+    );
+
+    await writeAuditLog(
+      txDb,
+      {
+        actorId: args.actorId,
+        actorRole: args.actorRole,
+        action: "business.created",
+        targetType: "business",
+        targetId: id,
+        requestId: args.requestId,
+        metadata: { name: input.name.trim() }
+      },
+      session
+    );
+
+    return id;
   });
 
-  if (error || !data) {
-    throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to create business.", 500);
-  }
+  return { businessId };
+}
 
-  return { businessId: String(data) };
+export async function onboardShopAccount(args: {
+  db: Db;
+  actorId: string;
+  name: string;
+  city: string | null;
+  regionCode: string;
+  requestId: string;
+}): Promise<string> {
+  return runInMongoTransaction(async (txDb, session) => {
+    const opts = session ? { session } : undefined;
+    const user = await txDb
+      .collection<{ role: UserRole }>("users")
+      .findOne({ id: args.actorId }, opts);
+    if (!user || !["customer", "shop_admin"].includes(user.role)) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, "Account cannot create a shop.", 403);
+    }
+
+    const existing = await txDb
+      .collection<{ id: string }>("businesses")
+      .findOne({ createdBy: args.actorId }, opts);
+    if (existing) {
+      if (user.role === "customer") {
+        await txDb
+          .collection("users")
+          .updateOne({ id: args.actorId }, { $set: { role: "shop_admin", updatedAt: new Date() } }, opts);
+      }
+      return existing.id;
+    }
+
+    const now = new Date();
+    const businessId = randomUUID();
+
+    await txDb.collection("users").updateOne(
+      { id: args.actorId },
+      { $set: { role: "shop_admin", updatedAt: now } },
+      opts
+    );
+
+    await txDb.collection("businesses").insertOne(
+      {
+        _id: businessId as unknown as never,
+        id: businessId,
+        name: args.name.trim(),
+        city: args.city?.trim() || null,
+        regionCode: args.regionCode.toUpperCase(),
+        status: "active",
+        createdBy: args.actorId,
+        createdAt: now,
+        updatedAt: now
+      },
+      opts
+    );
+
+    const memberId = randomUUID();
+    await txDb.collection("business_members").insertOne(
+      {
+        _id: memberId as unknown as never,
+        id: memberId,
+        businessId,
+        userId: args.actorId,
+        memberRole: "shop_admin",
+        status: "active",
+        invitedBy: args.actorId,
+        approvedBy: args.actorId,
+        createdAt: now,
+        updatedAt: now
+      },
+      opts
+    );
+
+    await writeAuditLog(
+      txDb,
+      {
+        actorId: args.actorId,
+        actorRole: "shop_admin",
+        action: "business.created",
+        targetType: "business",
+        targetId: businessId,
+        requestId: args.requestId,
+        metadata: { name: args.name.trim(), onboarding: true }
+      },
+      session
+    );
+
+    return businessId;
+  });
 }
 
 export async function inviteBusinessMember(args: {
-  supabase: SupabaseClient;
-  admin: SupabaseClient;
+  db: Db;
   actorId: string;
   actorRole: UserRole;
   rawInput: unknown;
@@ -64,33 +198,17 @@ export async function inviteBusinessMember(args: {
   }
   const input = parsed.data;
 
-  // Verify actor is active shop_admin of businessId (or platform_admin)
-  if (args.actorRole !== "platform_admin") {
-    const { data: adminMember } = await args.supabase
-      .from("business_members")
-      .select("id")
-      .eq("business_id", input.businessId)
-      .eq("user_id", args.actorId)
-      .eq("member_role", "shop_admin")
-      .eq("status", "active")
-      .maybeSingle();
-
-    if (!adminMember) {
-      throw new AppError(ERROR_CODES.FORBIDDEN, "Only active shop admins can invite members.", 403);
-    }
+  if (
+    args.actorRole !== "platform_admin" &&
+    !(await isActiveShopAdmin(args.db, input.businessId, args.actorId))
+  ) {
+    throw new AppError(ERROR_CODES.FORBIDDEN, "Only active shop admins can invite members.", 403);
   }
 
-  // Look up invited user by email via admin auth API (never expose user enumeration cleanly)
-  const { data: usersList, error: listErr } = await args.admin.auth.admin.listUsers({
-    page: 1,
-    perPage: 100
-  });
-  if (listErr) {
-    throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to process invitation.", 500);
-  }
-  const targetUser = usersList.users.find(
-    (u) => u.email?.toLowerCase() === input.userEmail.toLowerCase()
-  );
+  const targetUser = await args.db
+    .collection<{ id: string }>("users")
+    .findOne({ emailNormalized: input.userEmail.trim().toLowerCase(), isAnonymized: { $ne: true } });
+
   if (!targetUser) {
     throw new AppError(
       ERROR_CODES.NOT_FOUND_OR_DENIED,
@@ -99,38 +217,40 @@ export async function inviteBusinessMember(args: {
     );
   }
 
-  const { data: member, error: insertErr } = await args.supabase
-    .from("business_members")
-    .insert({
-      business_id: input.businessId,
-      user_id: targetUser.id,
-      member_role: input.memberRole,
+  const now = new Date();
+  const memberId = randomUUID();
+  try {
+    await args.db.collection("business_members").insertOne({
+      _id: memberId as unknown as never,
+      id: memberId,
+      businessId: input.businessId,
+      userId: targetUser.id,
+      memberRole: input.memberRole,
       status: "invited",
-      invited_by: args.actorId
-    })
-    .select("id")
-    .single();
-
-  if (insertErr || !member) {
+      invitedBy: args.actorId,
+      approvedBy: null,
+      createdAt: now,
+      updatedAt: now
+    });
+  } catch {
     throw new AppError(ERROR_CODES.CONFLICT, "User is already associated with this shop.", 409);
   }
 
-  await args.admin.rpc("write_audit_log", {
-    p_actor_id: args.actorId,
-    p_actor_role: args.actorRole,
-    p_action: "business_member.invited",
-    p_target_type: "business_member",
-    p_target_id: member.id as string,
-    p_request_id: args.requestId,
-    p_metadata: { business_id: input.businessId, member_role: input.memberRole }
+  await writeAuditLog(args.db, {
+    actorId: args.actorId,
+    actorRole: args.actorRole,
+    action: "business_member.invited",
+    targetType: "business_member",
+    targetId: memberId,
+    requestId: args.requestId,
+    metadata: { business_id: input.businessId, member_role: input.memberRole }
   });
 
-  return { memberId: member.id as string };
+  return { memberId };
 }
 
 export async function updateBusinessMemberStatus(args: {
-  supabase: SupabaseClient;
-  admin: SupabaseClient;
+  db: Db;
   actorId: string;
   actorRole: UserRole;
   rawInput: unknown;
@@ -146,48 +266,58 @@ export async function updateBusinessMemberStatus(args: {
   }
   const input = parsed.data;
 
-  const { data: updated, error } = await args.supabase
-    .from("business_members")
-    .update({
-      status: input.status,
-      ...(input.status === "active" ? { approved_by: args.actorId } : {})
-    })
-    .eq("id", input.memberId)
-    .select("id, business_id, user_id, member_role, status")
-    .maybeSingle();
+  const member = await args.db
+    .collection<{
+      id: string;
+      businessId: string;
+      userId: string;
+      memberRole: string;
+      status: string;
+    }>("business_members")
+    .findOne({ id: input.memberId });
 
-  if (error || !updated) {
+  if (!member) {
     throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
   }
 
-  // When approving a technician/shop_admin member, synchronize server-side profile role if currently customer
-  if (input.status === "active") {
-    const { data: targetProfile } = await args.admin
-      .from("profiles")
-      .select("role")
-      .eq("id", updated.user_id)
-      .maybeSingle();
-
-    if (targetProfile?.role === "customer") {
-      await args.admin
-        .from("profiles")
-        .update({ role: updated.member_role as string })
-        .eq("id", updated.user_id);
-    }
+  if (
+    args.actorRole !== "platform_admin" &&
+    !(await isActiveShopAdmin(args.db, member.businessId, args.actorId))
+  ) {
+    throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
   }
 
-  await args.admin.rpc("write_audit_log", {
-    p_actor_id: args.actorId,
-    p_actor_role: args.actorRole,
-    p_action: `business_member.${input.status}`,
-    p_target_type: "business_member",
-    p_target_id: updated.id as string,
-    p_request_id: args.requestId,
-    p_metadata: { business_id: updated.business_id, status: input.status }
+  const now = new Date();
+  await args.db.collection("business_members").updateOne(
+    { id: input.memberId },
+    {
+      $set: {
+        status: input.status,
+        updatedAt: now,
+        ...(input.status === "active" ? { approvedBy: args.actorId } : {})
+      }
+    }
+  );
+
+  if (input.status === "active") {
+    await args.db.collection("users").updateOne(
+      { id: member.userId, role: "customer" },
+      { $set: { role: member.memberRole, updatedAt: now } }
+    );
+  }
+
+  await writeAuditLog(args.db, {
+    actorId: args.actorId,
+    actorRole: args.actorRole,
+    action: `business_member.${input.status}`,
+    targetType: "business_member",
+    targetId: member.id,
+    requestId: args.requestId,
+    metadata: { business_id: member.businessId, status: input.status }
   });
 
   return {
-    memberId: updated.id as string,
-    status: updated.status as string
+    memberId: member.id,
+    status: input.status
   };
 }

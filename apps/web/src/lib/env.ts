@@ -1,37 +1,24 @@
 import { AppError, ERROR_CODES } from "@fixspin/shared";
 
 export interface PublicConfig {
-  supabaseUrl: string | null;
-  supabaseAnonKey: string | null;
   appUrl: string;
   region: string;
   currency: string;
   locale: string;
   timeZone: string;
   razorpayKeyId: string | null;
-  configured: boolean;
 }
 
 export function getPublicConfig(): PublicConfig {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || null;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || null;
   const razorpayKeyIdValue = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim() || null;
-  const configured =
-    Boolean(supabaseUrl && supabaseAnonKey) &&
-    !supabaseUrl?.includes("your-project-ref") &&
-    !supabaseAnonKey?.includes("your-supabase-anon-key");
-
   return {
-    supabaseUrl,
-    supabaseAnonKey,
     appUrl: process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
     region: (process.env.FIXSPIN_REGION?.trim() || "IN").toUpperCase(),
     currency: (process.env.FIXSPIN_CURRENCY?.trim() || "INR").toUpperCase(),
     locale: process.env.FIXSPIN_LOCALE?.trim() || "en-IN",
     timeZone: process.env.FIXSPIN_TIMEZONE?.trim() || "Asia/Kolkata",
     razorpayKeyId:
-      razorpayKeyIdValue && !razorpayKeyIdValue.includes("your-") ? razorpayKeyIdValue : null,
-    configured
+      razorpayKeyIdValue && !razorpayKeyIdValue.includes("your-") ? razorpayKeyIdValue : null
   };
 }
 
@@ -39,7 +26,9 @@ export function getServerSecrets() {
   if (typeof window !== "undefined") {
     throw new Error("Server secrets cannot be accessed in browser code.");
   }
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+  const mongodbUri = process.env.MONGODB_URI?.trim() || null;
+  const mongodbDbName = process.env.MONGODB_DB_NAME?.trim() || "fixspin";
+  const sessionSecret = process.env.FIXSPIN_SESSION_SECRET?.trim() || null;
   const encryptionKeyHex = process.env.FIXSPIN_ENCRYPTION_KEY?.trim() || null;
   const encryptionKeyVersion = process.env.FIXSPIN_ENCRYPTION_KEY_VERSION?.trim() || "v1";
   const hmacKeyHex = process.env.FIXSPIN_IDENTIFIER_HMAC_KEY?.trim() || null;
@@ -56,7 +45,9 @@ export function getServerSecrets() {
   }
 
   return {
-    serviceRoleKey,
+    mongodbUri,
+    mongodbDbName,
+    sessionSecret,
     encryptionKeyHex,
     encryptionKeyVersion,
     hmacKeyHex,
@@ -73,6 +64,20 @@ export function getServerSecrets() {
     smtpPass: process.env.SMTP_PASS?.trim() || null,
     emailFrom: process.env.EMAIL_FROM?.trim() || "noreply@fixspin.example"
   };
+}
+
+export function isMongoConfigured(): boolean {
+  if (typeof window !== "undefined") return false;
+  const uri = process.env.MONGODB_URI?.trim() || "";
+  if (!uri) return false;
+  if (
+    uri.includes("<db_password>") ||
+    uri.includes("<password>") ||
+    uri.includes("your-")
+  ) {
+    return false;
+  }
+  return uri.startsWith("mongodb://") || uri.startsWith("mongodb+srv://");
 }
 
 function readConfiguredSecret(value: string | undefined): string | null {

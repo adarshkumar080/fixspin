@@ -5,76 +5,117 @@ import {
   requireAuthenticatedActor,
   toErrorResponse
 } from "@/lib/request-context";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { writeAuditLog } from "@/lib/db/audit";
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor, supabase } = await requireAuthenticatedActor();
-    const admin = getSupabaseAdminClient();
+    const { actor, db } = await requireAuthenticatedActor(req);
 
-    const [{ data: profile }, { data: ownerships }, { data: jobs }, { data: grants }] =
-      await Promise.all([
-        supabase
-          .from("profiles")
-          .select("id, role, display_name, preferred_locale, preferred_timezone, created_at")
-          .eq("id", actor.id)
-          .single(),
-        supabase
-          .from("device_ownerships")
-          .select(
-            "device_id, acquisition_type, started_at, ended_at, devices(fixspin_id, category, brand, model, status, device_identifiers(identifier_type, last4))"
-          )
-          .eq("owner_id", actor.id),
-        supabase
-          .from("repair_jobs")
-          .select("id, device_id, status, intake_notes, created_at, finalized_at")
-          .or(`customer_id.eq.${actor.id},technician_id.eq.${actor.id}`)
-          .limit(200),
-        supabase
-          .from("access_grants")
-          .select("id, device_id, grantee_type, scope, expires_at, revoked_at, created_at")
-          .eq("granted_by", actor.id)
-          .limit(200)
-      ]);
+    const [user, ownerships, jobs, grants] = await Promise.all([
+      db
+        .collection<{
+          id: string;
+          role: string;
+          displayName: string;
+          preferredLocale: string;
+          preferredTimezone: string;
+          createdAt: Date;
+        }>("users")
+        .findOne({ id: actor.id }),
+      db
+        .collection<{
+          deviceId: string;
+          acquisitionType: string;
+          startedAt: Date;
+          endedAt: Date | null;
+        }>("device_ownerships")
+        .find({ ownerId: actor.id })
+        .toArray(),
+      db
+        .collection<{
+          id: string;
+          deviceId: string;
+          status: string;
+          intakeNotes: string;
+          createdAt: Date;
+          finalizedAt: Date | null;
+        }>("repair_jobs")
+        .find({ $or: [{ customerId: actor.id }, { technicianId: actor.id }] })
+        .limit(200)
+        .toArray(),
+      db
+        .collection<{
+          id: string;
+          deviceId: string;
+          granteeType: string;
+          scope: string[];
+          expiresAt: Date;
+          revokedAt: Date | null;
+          createdAt: Date;
+        }>("access_grants")
+        .find({ grantedBy: actor.id })
+        .limit(200)
+        .toArray()
+    ]);
 
-    if (!profile) {
+    if (!user) {
       throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Profile unavailable.", 404);
     }
 
-    const sanitizedDevices = (ownerships ?? []).map((o) => {
-      const dev = o.devices as unknown as {
-        fixspin_id: string;
-        category: string;
-        brand: string;
-        model: string;
-        status: string;
-        device_identifiers?: Array<{ identifier_type: string; last4: string }>;
-      } | null;
+    const devIds = [...new Set(ownerships.map((o) => o.deviceId))];
+    const [devices, identifiers] =
+      devIds.length > 0
+        ? await Promise.all([
+            db
+              .collection<{
+                id: string;
+                fixspinId: string;
+                category: string;
+                brand: string;
+                model: string;
+                status: string;
+              }>("devices")
+              .find({ id: { $in: devIds } })
+              .toArray(),
+            db
+              .collection<{ deviceId: string; identifierType: string; last4: string }>(
+                "device_identifiers"
+              )
+              .find({ deviceId: { $in: devIds } })
+              .toArray()
+          ])
+        : [[], []];
+
+    const deviceMap = new Map(devices.map((d) => [d.id, d]));
+
+    const sanitizedDevices = ownerships.map((o) => {
+      const dev = deviceMap.get(o.deviceId);
+      const idents = identifiers.filter((i) => i.deviceId === o.deviceId);
       return {
-        fixspinId: dev?.fixspin_id ?? null,
+        fixspinId: dev?.fixspinId ?? null,
         category: dev?.category ?? null,
         brand: dev?.brand ?? null,
         model: dev?.model ?? null,
         status: dev?.status ?? null,
-        acquisitionType: o.acquisition_type,
-        startedAt: o.started_at,
-        endedAt: o.ended_at,
-        maskedIdentifiers: (dev?.device_identifiers ?? []).map((ident) => ({
-          type: ident.identifier_type,
+        acquisitionType: o.acquisitionType,
+        startedAt: o.startedAt.toISOString(),
+        endedAt: o.endedAt ? o.endedAt.toISOString() : null,
+        maskedIdentifiers: idents.map((ident) => ({
+          type: ident.identifierType,
           masked: maskIdentifierLast4(ident.last4)
         }))
       };
     });
 
-    await admin.rpc("write_audit_log", {
-      p_actor_id: actor.id,
-      p_actor_role: actor.role,
-      p_action: "account.data_exported",
-      p_target_type: "profile",
-      p_target_id: actor.id,
-      p_request_id: requestId,
-      p_metadata: { device_count: sanitizedDevices.length }
+    await writeAuditLog(db, {
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: "account.data_exported",
+      targetType: "profile",
+      targetId: actor.id,
+      requestId,
+      metadata: { device_count: sanitizedDevices.length }
     });
 
     return NextResponse.json(
@@ -82,10 +123,32 @@ export async function POST(req: Request) {
         exportedAtUtc: new Date().toISOString(),
         notice:
           "Identifiers are masked for security. Repair records retained for other parties do not include third-party private profile data.",
-        profile,
+        profile: {
+          id: user.id,
+          role: user.role,
+          display_name: user.displayName,
+          preferred_locale: user.preferredLocale,
+          preferred_timezone: user.preferredTimezone,
+          created_at: user.createdAt.toISOString()
+        },
         devices: sanitizedDevices,
-        repairJobs: jobs ?? [],
-        accessGrantsIssued: grants ?? []
+        repairJobs: jobs.map((j) => ({
+          id: j.id,
+          device_id: j.deviceId,
+          status: j.status,
+          intake_notes: j.intakeNotes,
+          created_at: j.createdAt.toISOString(),
+          finalized_at: j.finalizedAt ? j.finalizedAt.toISOString() : null
+        })),
+        accessGrantsIssued: grants.map((g) => ({
+          id: g.id,
+          device_id: g.deviceId,
+          grantee_type: g.granteeType,
+          scope: g.scope,
+          expires_at: g.expiresAt.toISOString(),
+          revoked_at: g.revokedAt ? g.revokedAt.toISOString() : null,
+          created_at: g.createdAt.toISOString()
+        }))
       },
       { headers: { "x-request-id": requestId } }
     );

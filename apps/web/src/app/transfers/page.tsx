@@ -1,12 +1,13 @@
 import { redirect } from "next/navigation";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { TransfersClient } from "@/components/transfers-client";
 
+export const dynamic = "force-dynamic";
+
 export default async function TransfersPage() {
-  const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Ownership Transfers</h1>
@@ -15,20 +16,50 @@ export default async function TransfersPage() {
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor, db } = await getOptionalAuthenticatedActor();
+  if (!actor || !db) {
     redirect("/login");
   }
 
-  const { data: transfers } = await supabase!
-    .from("ownership_transfers")
-    .select("id, device_id, status, expires_at, created_at, devices(fixspin_id, brand, model)")
-    .order("created_at", { ascending: false })
-    .limit(25);
+  const filter =
+    actor.role === "platform_admin"
+      ? {}
+      : { $or: [{ fromOwnerId: actor.id }, { toUserId: actor.id }] };
+
+  const rows = await db
+    .collection<{
+      id: string;
+      deviceId: string;
+      status: string;
+      expiresAt: Date;
+      createdAt: Date;
+    }>("ownership_transfers")
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .limit(25)
+    .toArray();
+
+  const devIds = [...new Set(rows.map((r) => r.deviceId))];
+  const devs =
+    devIds.length > 0
+      ? await db
+          .collection<{ id: string; fixspinId: string; brand: string; model: string }>("devices")
+          .find({ id: { $in: devIds } })
+          .toArray()
+      : [];
+  const devMap = new Map(devs.map((d) => [d.id, d]));
+
+  const initialTransfers = rows.map((t) => {
+    const d = devMap.get(t.deviceId);
+    return {
+      id: t.id,
+      device_id: t.deviceId,
+      status: t.status,
+      expires_at: t.expiresAt.toISOString(),
+      created_at: t.createdAt.toISOString(),
+      devices: d ? { fixspin_id: d.fixspinId, brand: d.brand, model: d.model } : null
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -39,7 +70,7 @@ export default async function TransfersPage() {
         </p>
       </div>
 
-      <TransfersClient initialTransfers={(transfers ?? []) as never[]} />
+      <TransfersClient initialTransfers={initialTransfers} />
     </div>
   );
 }

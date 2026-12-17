@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "mongodb";
 import {
   AppError,
   ERROR_CODES,
@@ -10,9 +12,11 @@ import {
   type UserRole
 } from "@fixspin/shared";
 import { encryptIdentifier, generateFixSpinId } from "@fixspin/shared/crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { getPublicConfig, requireCryptoConfig } from "@/lib/env";
-import { createSupabaseIdempotencyStore, withIdempotency } from "@/lib/services/idempotency";
+import { runInMongoTransaction } from "@/lib/db/mongo";
+import { writeAuditLog } from "@/lib/db/audit";
+import { getActiveGrantsForUser, isCurrentDeviceOwner } from "@/lib/db/permissions";
+import { createMongoIdempotencyStore, withIdempotency } from "@/lib/services/idempotency";
 
 export interface MaskedIdentifierSummary {
   id: string;
@@ -75,9 +79,6 @@ export interface DeviceTxPort {
   }): Promise<string>;
 }
 
-/**
- * Generates a CSPRNG FixSpin ID and retries on unique-key collision (§5.1).
- */
 export async function registerDeviceWithRetry(args: {
   txPort: DeviceTxPort;
   actorId: string;
@@ -150,7 +151,11 @@ export async function registerDeviceWithRetry(args: {
           ? String((err as { code: unknown }).code)
           : "";
       const message = err instanceof Error ? err.message : "";
-      const isUniqueCollision = code === "23505" || message.includes("23505") || message.includes("fixspin_id");
+      const isUniqueCollision =
+        code === "11000" ||
+        code === "23505" ||
+        message.includes("E11000") ||
+        message.includes("fixspinId");
       if (isUniqueCollision && attempt < maxAttempts) {
         continue;
       }
@@ -168,15 +173,15 @@ export async function registerDeviceWithRetry(args: {
   throw new AppError(ERROR_CODES.ID_COLLISION, "Could not allocate FixSpin ID.", 409);
 }
 
-export async function registerDeviceViaSupabase(args: {
-  admin: SupabaseClient;
+export async function registerDeviceInMongo(args: {
+  db: Db;
   actorId: string;
   actorRole: UserRole;
   rawInput: unknown;
   idempotencyKey: string | null;
   requestId: string;
 }) {
-  const store = createSupabaseIdempotencyStore(args.admin);
+  const store = createMongoIdempotencyStore(args.db);
   return withIdempotency({
     store,
     actorId: args.actorId,
@@ -186,24 +191,87 @@ export async function registerDeviceViaSupabase(args: {
     execute: async () => {
       const txPort: DeviceTxPort = {
         async registerDeviceTx(params) {
-          const { data, error } = await args.admin.rpc("register_device_tx", {
-            p_actor_id: params.actorId,
-            p_fixspin_id: params.fixspinId,
-            p_region_code: params.regionCode,
-            p_category: params.category,
-            p_brand: params.brand,
-            p_model: params.model,
-            p_model_number: params.modelNumber,
-            p_specs: params.specs,
-            p_identifiers: params.encryptedIdentifiers,
-            p_request_id: params.requestId
+          return runInMongoTransaction(async (txDb, session) => {
+            const now = new Date();
+            const deviceId = randomUUID();
+            const opts = session ? { session } : undefined;
+
+            await txDb.collection("devices").insertOne(
+              {
+                _id: deviceId as unknown as never,
+                id: deviceId,
+                fixspinId: params.fixspinId,
+                regionCode: params.regionCode,
+                category: params.category,
+                brand: params.brand.trim(),
+                model: params.model.trim(),
+                modelNumber: params.modelNumber?.trim() || null,
+                specs: params.specs ?? {},
+                status: "active",
+                verificationState: "owner_declared",
+                createdBy: params.actorId,
+                createdAt: now,
+                updatedAt: now
+              },
+              opts
+            );
+
+            const ownId = randomUUID();
+            await txDb.collection("device_ownerships").insertOne(
+              {
+                _id: ownId as unknown as never,
+                id: ownId,
+                deviceId,
+                ownerId: params.actorId,
+                acquisitionType: "manual_registration",
+                startedAt: now,
+                endedAt: null,
+                createdAt: now
+              },
+              opts
+            );
+
+            if (params.encryptedIdentifiers.length > 0) {
+              await txDb.collection("device_identifiers").insertMany(
+                params.encryptedIdentifiers.map((item) => {
+                  const id = randomUUID();
+                  return {
+                    _id: id as unknown as never,
+                    id,
+                    deviceId,
+                    identifierType: item.identifierType,
+                    ciphertext: item.ciphertext,
+                    iv: item.iv,
+                    authTag: item.authTag,
+                    keyVersion: item.keyVersion,
+                    hmacSha256: item.hmacSha256,
+                    last4: item.last4,
+                    createdAt: now
+                  };
+                }),
+                opts
+              );
+            }
+
+            await writeAuditLog(
+              txDb,
+              {
+                actorId: params.actorId,
+                actorRole: args.actorRole,
+                action: "device.registered",
+                targetType: "device",
+                targetId: deviceId,
+                requestId: params.requestId,
+                metadata: { fixspin_id: params.fixspinId, category: params.category }
+              },
+              session
+            );
+
+            return deviceId;
           });
-          if (error) {
-            throw Object.assign(new Error(error.message), { code: error.code });
-          }
-          return String(data);
         }
       };
+
       const result = await registerDeviceWithRetry({
         txPort,
         actorId: args.actorId,
@@ -211,6 +279,7 @@ export async function registerDeviceViaSupabase(args: {
         rawInput: args.rawInput,
         requestId: args.requestId
       });
+
       return {
         statusCode: 201,
         body: {
@@ -223,56 +292,69 @@ export async function registerDeviceViaSupabase(args: {
 }
 
 export async function listMyDevices(args: {
-  supabase: SupabaseClient;
+  db: Db;
   actorId: string;
   cursor?: string | null;
   limit?: number;
 }): Promise<{ items: DeviceListItem[]; nextCursor: string | null }> {
   const pageSize = Math.min(Math.max(args.limit ?? 20, 1), 50);
 
-  let query = args.supabase
-    .from("devices")
-    .select(
-      "id, fixspin_id, category, brand, model, status, verification_state, created_at, device_ownerships!inner(owner_id, ended_at)"
-    )
-    .eq("device_ownerships.owner_id", args.actorId)
-    .is("device_ownerships.ended_at", null)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(pageSize + 1);
+  const ownerships = await args.db
+    .collection<{ deviceId: string }>("device_ownerships")
+    .find({ ownerId: args.actorId, endedAt: null })
+    .toArray();
 
+  if (ownerships.length === 0) {
+    return { items: [], nextCursor: null };
+  }
+
+  const deviceIds = ownerships.map((o) => o.deviceId);
+  const filter: Record<string, unknown> = { id: { $in: deviceIds } };
   if (args.cursor) {
-    query = query.lt("created_at", args.cursor);
+    const cursorDate = new Date(args.cursor);
+    if (!Number.isNaN(cursorDate.getTime())) {
+      filter.createdAt = { $lt: cursorDate };
+    }
   }
 
-  const { data, error } = await query;
-  if (error) {
-    throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to load devices.", 500);
-  }
+  const rows = await args.db
+    .collection<{
+      id: string;
+      fixspinId: string;
+      category: string;
+      brand: string;
+      model: string;
+      status: string;
+      verificationState: string;
+      createdAt: Date;
+    }>("devices")
+    .find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(pageSize + 1)
+    .toArray();
 
-  const rows = data ?? [];
   const hasMore = rows.length > pageSize;
   const slice = hasMore ? rows.slice(0, pageSize) : rows;
-  const nextCursor = hasMore ? ((slice[slice.length - 1]?.created_at as string) ?? null) : null;
+  const last = slice[slice.length - 1];
+  const nextCursor = hasMore && last ? last.createdAt.toISOString() : null;
 
   return {
     items: slice.map((r) => ({
-      id: r.id as string,
-      fixspinId: r.fixspin_id as string,
-      category: r.category as string,
-      brand: r.brand as string,
-      model: r.model as string,
-      status: r.status as string,
-      verificationState: r.verification_state as string,
-      createdAt: r.created_at as string
+      id: r.id,
+      fixspinId: r.fixspinId,
+      category: r.category,
+      brand: r.brand,
+      model: r.model,
+      status: r.status,
+      verificationState: r.verificationState,
+      createdAt: r.createdAt.toISOString()
     })),
     nextCursor
   };
 }
 
 export async function getDevicePassportByFixSpinId(args: {
-  supabase: SupabaseClient;
-  admin: SupabaseClient | null;
+  db: Db;
   actorId: string;
   actorRole: UserRole;
   rawFixSpinId: string;
@@ -281,60 +363,58 @@ export async function getDevicePassportByFixSpinId(args: {
 }): Promise<DevicePassportView> {
   const check = validateFixSpinId(args.rawFixSpinId);
   if (!check.valid || !check.normalized) {
-    // Generic response: never leak existence or format validity on lookup (§3)
     throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
   }
 
-  // Query via user-scoped Supabase client so RLS enforces ownership/grant rules directly
-  const { data: device, error } = await args.supabase
-    .from("devices")
-    .select(
-      "id, fixspin_id, region_code, category, brand, model, model_number, specs, status, verification_state, created_at, updated_at"
-    )
-    .eq("fixspin_id", check.normalized)
-    .maybeSingle();
+  const device = await args.db
+    .collection<{
+      id: string;
+      fixspinId: string;
+      regionCode: string;
+      category: string;
+      brand: string;
+      model: string;
+      modelNumber: string | null;
+      specs: Record<string, unknown>;
+      status: string;
+      verificationState: string;
+      createdAt: Date;
+      updatedAt: Date;
+    }>("devices")
+    .findOne({ fixspinId: check.normalized });
 
-  if (error || !device) {
+  if (!device) {
     throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
   }
 
-  const { data: ownRow } = await args.supabase
-    .from("device_ownerships")
-    .select("started_at")
-    .eq("device_id", device.id)
-    .eq("owner_id", args.actorId)
-    .is("ended_at", null)
-    .maybeSingle();
+  const ownRow = await args.db
+    .collection<{ startedAt: Date }>("device_ownerships")
+    .findOne({ deviceId: device.id, ownerId: args.actorId, endedAt: null });
 
   const isOwner = Boolean(ownRow);
-  let grantScopes: string[] = [];
-  if (isOwner) {
-    grantScopes = ["view_passport", "view_repairs", "create_repair"];
-  } else if (args.actorRole !== "platform_admin") {
-    const nowIso = new Date().toISOString();
-    const { data: grantRows } = await args.supabase
-      .from("access_grants")
-      .select("scope, expires_at, revoked_at")
-      .eq("device_id", device.id)
-      .is("revoked_at", null)
-      .gt("expires_at", nowIso);
+  const activeGrants = isOwner ? [] : await getActiveGrantsForUser(args.db, device.id, args.actorId);
+  const hasPassportGrant = activeGrants.some((g) => g.scope.includes("view_passport"));
 
-    const scopeSet = new Set<string>();
-    for (const g of grantRows ?? []) {
-      for (const s of (g.scope as string[]) ?? []) {
-        scopeSet.add(s);
-      }
-    }
-    grantScopes = [...scopeSet];
+  if (!isOwner && !hasPassportGrant && args.actorRole !== "platform_admin") {
+    throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
   }
 
   const accessMode: DevicePassportView["accessMode"] = isOwner
     ? "owner"
-    : args.actorRole === "platform_admin"
-      ? "platform_admin"
-      : "grant";
+    : hasPassportGrant
+      ? "grant"
+      : "platform_admin";
 
-  if (accessMode === "platform_admin" && args.admin) {
+  let grantScopes: string[] = [];
+  if (isOwner) {
+    grantScopes = ["view_passport", "view_repairs", "create_repair"];
+  } else if (hasPassportGrant) {
+    const scopeSet = new Set<string>();
+    for (const g of activeGrants) {
+      for (const s of g.scope) scopeSet.add(s);
+    }
+    grantScopes = [...scopeSet];
+  } else if (accessMode === "platform_admin") {
     if (!args.adminReason || args.adminReason.trim().length < 5) {
       throw new AppError(
         ERROR_CODES.FORBIDDEN,
@@ -342,51 +422,62 @@ export async function getDevicePassportByFixSpinId(args: {
         403
       );
     }
-    await args.admin.rpc("write_audit_log", {
-      p_actor_id: args.actorId,
-      p_actor_role: args.actorRole,
-      p_action: "admin.device_passport_viewed",
-      p_target_type: "device",
-      p_target_id: device.id,
-      p_request_id: args.requestId,
-      p_metadata: { reason: args.adminReason.trim().slice(0, 300) }
+    await writeAuditLog(args.db, {
+      actorId: args.actorId,
+      actorRole: args.actorRole,
+      action: "admin.device_passport_viewed",
+      targetType: "device",
+      targetId: device.id,
+      requestId: args.requestId,
+      metadata: { reason: args.adminReason.trim().slice(0, 300) }
     });
   }
 
-  const { data: idRows } = await args.supabase
-    .from("device_identifiers")
-    .select("id, identifier_type, last4, key_version, created_at")
-    .eq("device_id", device.id)
-    .order("created_at", { ascending: true });
+  // Projection strictly excludes ciphertext, iv, authTag, hmacSha256
+  const idRows = await args.db
+    .collection<{
+      id: string;
+      identifierType: string;
+      last4: string;
+      keyVersion: string;
+      createdAt: Date;
+    }>("device_identifiers")
+    .find(
+      { deviceId: device.id },
+      { projection: { id: 1, identifierType: 1, last4: 1, keyVersion: 1, createdAt: 1 } }
+    )
+    .sort({ createdAt: 1 })
+    .toArray();
 
   return {
-    id: device.id as string,
-    fixspinId: device.fixspin_id as string,
-    regionCode: device.region_code as string,
-    category: device.category as string,
-    brand: device.brand as string,
-    model: device.model as string,
-    modelNumber: (device.model_number as string | null) ?? null,
-    specs: (device.specs as Record<string, unknown>) ?? {},
-    status: device.status as string,
-    verificationState: device.verification_state as string,
-    createdAt: device.created_at as string,
-    updatedAt: device.updated_at as string,
+    id: device.id,
+    fixspinId: device.fixspinId,
+    regionCode: device.regionCode,
+    category: device.category,
+    brand: device.brand,
+    model: device.model,
+    modelNumber: device.modelNumber ?? null,
+    specs: device.specs ?? {},
+    status: device.status,
+    verificationState: device.verificationState,
+    createdAt: device.createdAt.toISOString(),
+    updatedAt: device.updatedAt.toISOString(),
     accessMode,
     grantScopes,
-    identifiers: (idRows ?? []).map((row) => ({
-      id: row.id as string,
-      identifierType: row.identifier_type as string,
-      maskedValue: maskIdentifierLast4(row.last4 as string),
-      keyVersion: row.key_version as string,
-      createdAt: row.created_at as string
+    identifiers: idRows.map((row) => ({
+      id: row.id,
+      identifierType: row.identifierType,
+      maskedValue: maskIdentifierLast4(row.last4),
+      keyVersion: row.keyVersion,
+      createdAt: row.createdAt.toISOString()
     })),
-    ownershipStartedAt: (ownRow?.started_at as string | undefined) ?? null
+    ownershipStartedAt: ownRow?.startedAt ? ownRow.startedAt.toISOString() : null
   };
 }
 
 export async function updateOwnedDevice(args: {
-  supabase: SupabaseClient;
+  db: Db;
+  actorId: string;
   rawFixSpinId: string;
   rawInput: unknown;
 }): Promise<{ fixspinId: string }> {
@@ -402,22 +493,20 @@ export async function updateOwnedDevice(args: {
       400
     );
   }
-  const input: UpdateDeviceInput = parsed.data;
-  const patch: Record<string, unknown> = {};
-  if (input.brand !== undefined) patch.brand = input.brand;
-  if (input.model !== undefined) patch.model = input.model;
-  if (input.modelNumber !== undefined) patch.model_number = input.modelNumber;
-  if (input.specs !== undefined) patch.specs = input.specs;
-
-  const { data, error } = await args.supabase
-    .from("devices")
-    .update(patch)
-    .eq("fixspin_id", check.normalized)
-    .select("fixspin_id")
-    .maybeSingle();
-
-  if (error || !data) {
+  const device = await args.db
+    .collection<{ id: string; fixspinId: string }>("devices")
+    .findOne({ fixspinId: check.normalized });
+  if (!device || !(await isCurrentDeviceOwner(args.db, device.id, args.actorId))) {
     throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Not found or access not granted.", 404);
   }
-  return { fixspinId: data.fixspin_id as string };
+
+  const input: UpdateDeviceInput = parsed.data;
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (input.brand !== undefined) patch.brand = input.brand;
+  if (input.model !== undefined) patch.model = input.model;
+  if (input.modelNumber !== undefined) patch.modelNumber = input.modelNumber;
+  if (input.specs !== undefined) patch.specs = input.specs;
+
+  await args.db.collection("devices").updateOne({ id: device.id }, { $set: patch });
+  return { fixspinId: device.fixspinId };
 }

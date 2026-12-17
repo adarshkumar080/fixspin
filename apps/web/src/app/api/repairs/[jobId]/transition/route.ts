@@ -5,8 +5,7 @@ import {
   requireAuthenticatedActor,
   toErrorResponse
 } from "@/lib/request-context";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { transitionRepairJobViaSupabase } from "@/lib/services/repair-service";
+import { transitionRepairJobInMongo } from "@/lib/services/repair-service";
 
 export async function POST(
   req: Request,
@@ -15,7 +14,7 @@ export async function POST(
   const requestId = getRequestId(req);
   try {
     const { jobId } = await context.params;
-    const { actor } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const body = (await req.json().catch(() => null)) as {
       action?: string;
       payload?: unknown;
@@ -25,10 +24,10 @@ export async function POST(
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Repair action is required.", 400);
     }
 
-    const admin = getSupabaseAdminClient();
-    const result = await transitionRepairJobViaSupabase({
-      admin,
+    const result = await transitionRepairJobInMongo({
+      db,
       actorId: actor.id,
+      actorRole: actor.role,
       jobId,
       action: body.action,
       rawPayload: body.payload ?? {},

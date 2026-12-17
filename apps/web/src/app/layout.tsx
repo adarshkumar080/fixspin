@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { MESSAGES_EN } from "@fixspin/shared";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: `${MESSAGES_EN.brandName} — Digital Device Identity & Repair Passport`,
@@ -15,24 +17,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  let userEmail: string | null = null;
-  let userRole: string | null = null;
-
-  const supabase = await getSupabaseServerClient();
-  if (supabase) {
-    const {
-      data: { user }
-    } = await supabase.auth.getUser();
-    if (user) {
-      userEmail = user.email ?? "Signed in";
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .maybeSingle();
-      userRole = (profile?.role as string | undefined) ?? null;
-    }
-  }
+  const { actor } = await getOptionalAuthenticatedActor();
 
   return (
     <html lang="en-IN">
@@ -43,7 +28,10 @@ export default async function RootLayout({
         >
           Skip to main content
         </a>
-        <SiteHeader userEmail={userEmail} userRole={userRole} />
+        <SiteHeader
+          userEmail={actor?.email ?? null}
+          userRole={actor?.role ?? null}
+        />
         <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
           {children}
         </main>

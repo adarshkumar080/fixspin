@@ -1,15 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AppError, ERROR_CODES } from "@fixspin/shared";
 import { getPublicConfig, getServerSecrets } from "@/lib/env";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { isActiveShopAdmin } from "@/lib/db/permissions";
 import {
   getClientIp,
   getRequestId,
   requireAuthenticatedActor,
   toErrorResponse
 } from "@/lib/request-context";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const SubscriptionRequestSchema = z.object({
   planCode: z.enum(["technician_pro", "repair_business"]),
@@ -19,7 +20,7 @@ const SubscriptionRequestSchema = z.object({
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor, supabase } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     await enforceRateLimit({
       key: `razorpay-subscription:${actor.id}:${getClientIp(req)}`,
       limit: 5,
@@ -42,19 +43,11 @@ export async function POST(req: Request) {
       if (!businessId) {
         throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Choose the shop to subscribe.", 400);
       }
-      const { data: membership, error: membershipError } = await supabase
-        .from("business_members")
-        .select("business_id")
-        .eq("user_id", actor.id)
-        .eq("business_id", businessId)
-        .eq("member_role", "shop_admin")
-        .eq("status", "active")
-        .maybeSingle();
-      if (membershipError || !membership) {
+      if (!(await isActiveShopAdmin(db, businessId, actor.id))) {
         throw new AppError(ERROR_CODES.FORBIDDEN, "An active shop admin account is required.", 403);
       }
       subjectType = "business";
-      subjectId = membership.business_id;
+      subjectId = businessId;
     }
 
     const cfg = getPublicConfig();
@@ -76,19 +69,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const admin = getSupabaseAdminClient();
-    const { data: existingSubscription, error: existingSubscriptionError } = await admin
-      .from("razorpay_subscriptions")
-      .select("id")
-      .eq("subject_type", subjectType)
-      .eq("subject_id", subjectId)
-      .eq("plan_code", planCode)
-      .not("status", "in", '("cancelled","completed")')
-      .limit(1)
-      .maybeSingle();
-    if (existingSubscriptionError) {
-      throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to check subscription status.", 500);
-    }
+    const existingSubscription = await db.collection("razorpay_subscriptions").findOne({
+      subjectType,
+      subjectId,
+      planCode,
+      status: { $nin: ["cancelled", "completed"] }
+    });
     if (existingSubscription) {
       throw new AppError(
         ERROR_CODES.CONFLICT,
@@ -123,21 +109,25 @@ export async function POST(req: Request) {
       | { id?: string; status?: string }
       | null;
     if (!providerResponse.ok || !providerResult?.id) {
-      console.error(`[FixSpin] Razorpay subscription creation failed requestId=${requestId}`, {
-        status: providerResponse.status
-      });
       throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to start Razorpay checkout.", 502);
     }
 
-    const { error: saveError } = await admin.from("razorpay_subscriptions").insert({
-      subject_type: subjectType,
-      subject_id: subjectId,
-      plan_code: planCode,
-      razorpay_subscription_id: providerResult.id,
-      status: providerResult.status ?? "created"
-    });
-    if (saveError) {
-      const cancelResponse = await fetch(
+    try {
+      const now = new Date();
+      const id = randomUUID();
+      await db.collection("razorpay_subscriptions").insertOne({
+        _id: id as unknown as never,
+        id,
+        subjectType,
+        subjectId,
+        planCode,
+        razorpaySubscriptionId: providerResult.id,
+        status: providerResult.status ?? "created",
+        createdAt: now,
+        updatedAt: now
+      });
+    } catch {
+      await fetch(
         `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(providerResult.id)}/cancel`,
         {
           method: "POST",
@@ -150,12 +140,7 @@ export async function POST(req: Request) {
           body: JSON.stringify({ cancel_at_cycle_end: 0 }),
           cache: "no-store"
         }
-      );
-      if (!cancelResponse.ok) {
-        console.error(
-          `[FixSpin] Unable to cancel untracked Razorpay subscription requestId=${requestId}`
-        );
-      }
+      ).catch(() => null);
       throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to save the payment session.", 500);
     }
 

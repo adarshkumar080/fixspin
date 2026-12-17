@@ -5,22 +5,21 @@ import {
   requireAuthenticatedActor,
   toErrorResponse
 } from "@/lib/request-context";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { submitAmendmentViaSupabase } from "@/lib/services/repair-service";
+import { submitAmendmentInMongo } from "@/lib/services/repair-service";
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Invalid JSON request body.", 400);
     }
 
-    const admin = getSupabaseAdminClient();
-    const result = await submitAmendmentViaSupabase({
-      admin,
+    const result = await submitAmendmentInMongo({
+      db,
       actorId: actor.id,
+      actorRole: actor.role,
       rawInput: body,
       requestId
     });

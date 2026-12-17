@@ -7,12 +7,14 @@ import {
   formatLocalDateTime,
   type DeviceCategory
 } from "@fixspin/shared";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getPublicConfig, isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { getDevicePassportByFixSpinId } from "@/lib/services/device-service";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { PrintCertificateButton } from "@/components/print-certificate-button";
 import { Alert, Card } from "@/components/ui/primitives";
+
+export const dynamic = "force-dynamic";
 
 export default async function DeviceCertificatePage({
   params
@@ -22,7 +24,7 @@ export default async function DeviceCertificatePage({
   const { fixspinId } = await params;
   const cfg = getPublicConfig();
 
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Repair Passport Certificate</h1>
@@ -31,31 +33,20 @@ export default async function DeviceCertificatePage({
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor, db } = await getOptionalAuthenticatedActor();
+  if (!actor || !db) {
     redirect("/login");
   }
-
-  const { data: profile } = await supabase!
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-  const role = (profile?.role as "customer" | "technician" | "shop_admin" | "platform_admin") ?? "customer";
 
   let passport = null;
   try {
     passport = await getDevicePassportByFixSpinId({
-      supabase: supabase!,
-      admin: null,
-      actorId: user.id,
-      actorRole: role,
+      db,
+      actorId: actor.id,
+      actorRole: actor.role,
       rawFixSpinId: decodeURIComponent(fixspinId),
-      requestId: "ssr-certificate"
+      requestId: "ssr-certificate",
+      ...(actor.role === "platform_admin" ? { adminReason: "Admin certificate export" } : {})
     });
   } catch {
     passport = null;
@@ -69,11 +60,18 @@ export default async function DeviceCertificatePage({
     );
   }
 
-  const { data: records } = await supabase!
-    .from("repair_records")
-    .select("id, summary, work_performed, total_amount_paise, currency, finalized_at")
-    .eq("device_id", passport.id)
-    .order("finalized_at", { ascending: false });
+  const records = await db
+    .collection<{
+      id: string;
+      summary: string;
+      workPerformed: string;
+      totalAmountPaise: number;
+      currency: string;
+      finalizedAt: Date;
+    }>("repair_records")
+    .find({ deviceId: passport.id })
+    .sort({ finalizedAt: -1 })
+    .toArray();
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -120,26 +118,21 @@ export default async function DeviceCertificatePage({
 
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Recorded Repairs</h2>
-          {!records || records.length === 0 ? (
+          {records.length === 0 ? (
             <p className="mt-1 text-xs text-slate-600">No finalized repairs recorded.</p>
           ) : (
             <ul className="mt-2 space-y-2 text-xs">
               {records.map((r) => (
-                <li key={r.id as string} className="rounded border border-slate-200 p-3">
+                <li key={r.id} className="rounded border border-slate-200 p-3">
                   <div className="flex justify-between font-semibold">
-                    <span>{r.summary as string}</span>
+                    <span>{r.summary}</span>
                     <span>
-                      {formatCurrencyPaise(
-                        r.total_amount_paise as number,
-                        r.currency as string,
-                        cfg.locale
-                      )}
+                      {formatCurrencyPaise(r.totalAmountPaise, r.currency, cfg.locale)}
                     </span>
                   </div>
-                  <p className="mt-1 text-slate-700">{r.work_performed as string}</p>
+                  <p className="mt-1 text-slate-700">{r.workPerformed}</p>
                   <p className="mt-1 text-slate-500">
-                    Finalized{" "}
-                    {formatLocalDateTime(r.finalized_at as string, cfg.timeZone, cfg.locale)}
+                    Finalized {formatLocalDateTime(r.finalizedAt, cfg.timeZone, cfg.locale)}
                   </p>
                 </li>
               ))}

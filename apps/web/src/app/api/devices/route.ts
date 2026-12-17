@@ -7,20 +7,19 @@ import {
   toErrorResponse
 } from "@/lib/request-context";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { listMyDevices, registerDeviceViaSupabase } from "@/lib/services/device-service";
+import { listMyDevices, registerDeviceInMongo } from "@/lib/services/device-service";
 
 export async function GET(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor, supabase } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const url = new URL(req.url);
     const cursor = url.searchParams.get("cursor");
     const limitParam = url.searchParams.get("limit");
     const limit = limitParam ? Number.parseInt(limitParam, 10) : 20;
 
     const result = await listMyDevices({
-      supabase,
+      db,
       actorId: actor.id,
       cursor,
       limit: Number.isFinite(limit) ? limit : 20
@@ -35,7 +34,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     await enforceRateLimit({
       key: `register-device:${actor.id}:${getClientIp(req)}`,
       limit: 20,
@@ -47,10 +46,9 @@ export async function POST(req: Request) {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Invalid JSON request body.", 400);
     }
 
-    const admin = getSupabaseAdminClient();
     const idempotencyKey = req.headers.get("idempotency-key");
-    const result = await registerDeviceViaSupabase({
-      admin,
+    const result = await registerDeviceInMongo({
+      db,
       actorId: actor.id,
       actorRole: actor.role,
       rawInput: body,

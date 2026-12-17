@@ -10,46 +10,32 @@ FixSpin is an independent digital device-identity and repair-passport platform s
 
 ## Repository Structure
 
-- `apps/web` — Next.js 15 (App Router, React 19, strict TypeScript, Tailwind CSS v4) web app & API routes
+- `apps/web` — Next.js 15 (App Router, React 19, strict TypeScript, Tailwind CSS v4) web app, MongoDB backend, GridFS private attachments, scrypt + HttpOnly cookie session auth, and HMAC Human Check anti-bot challenge
 - `apps/mobile` — Expo / React Native app sharing `@fixspin/shared` schemas and scanner validation
 - `packages/shared` — Shared Zod schemas, CSPRNG FixSpin ID generator + GF(32) check char, AES-256-GCM + HMAC-SHA256 crypto helpers, EXIF stripper, repair state machine, and untrusted QR/barcode classifier
-- `supabase/` — Postgres migrations (`supabase/migrations/`), single-file combined schema (`supabase/schema_all_in_one.sql`), pgTAP RLS tests (`supabase/tests/`), and fictional dev seed (`supabase/seed.sql`)
 - `docs/` — [DECISIONS.md](docs/DECISIONS.md), [DATA_MODEL.md](docs/DATA_MODEL.md), [PRIVACY.md](docs/PRIVACY.md), [SECURITY.md](docs/SECURITY.md)
 
 ---
 
-## Hackathon Quickstart (No Docker Required)
+## Hackathon Quickstart (MongoDB Atlas — Zero Docker Required)
 
-### Option A — Hosted Supabase (Recommended — Zero Docker)
 1. Install dependencies:
    ```bash
    pnpm install
    ```
-2. Create a free project at [supabase.com/dashboard](https://supabase.com/dashboard).
-3. Apply the database schema using **either**:
-   - **Dashboard SQL Editor (no CLI needed):** Open **SQL Editor → New query**, paste [`supabase/schema_all_in_one.sql`](supabase/schema_all_in_one.sql), and click **Run**.
-   - **OR Supabase CLI:**
+2. Copy `.env.example` to `apps/web/.env.local` and configure:
+   - `MONGODB_URI` (your MongoDB Atlas `mongodb+srv://...` connection string with your real database password)
+   - `MONGODB_DB_NAME=fixspin`
+   - Generate 32-byte hex keys for encryption, HMAC, and session signing:
      ```bash
-     npx supabase login
-     npx supabase link --project-ref <your-project-ref>
-     npx supabase db push
+     node -e "const c=require('crypto'); console.log('FIXSPIN_SESSION_SECRET='+c.randomBytes(32).toString('hex')); console.log('FIXSPIN_ENCRYPTION_KEY='+c.randomBytes(32).toString('hex')); console.log('FIXSPIN_IDENTIFIER_HMAC_KEY='+c.randomBytes(32).toString('hex'))"
      ```
-4. Copy `.env.example` to `apps/web/.env.local` and fill in your Supabase **Project URL**, **anon key**, and **service_role key** (from **Project Settings → API**), plus two generated 32-byte hex keys:
-   ```bash
-   node -e "const c=require('crypto'); console.log('FIXSPIN_ENCRYPTION_KEY='+c.randomBytes(32).toString('hex')); console.log('FIXSPIN_IDENTIFIER_HMAC_KEY='+c.randomBytes(32).toString('hex'))"
-   ```
-5. Start the web app:
+   Indexes on `users`, `sessions`, `devices`, `device_identifiers`, `device_ownerships`, `access_codes`, `access_grants`, `repair_jobs`, `repair_records`, `repair_amendments`, `disputes`, `ownership_transfers`, `share_links`, `rate_limits`, and `audit_logs` are created automatically on first connection via `ensureIndexes(db)`.
+3. Start the web app:
    ```bash
    pnpm dev
    ```
    Open [http://localhost:3000](http://localhost:3000).
-
-### Option B — Local Supabase (Optional, Requires Docker Desktop + WSL2)
-1. Ensure Docker Desktop is running, then start local Supabase:
-   ```bash
-   npx supabase start
-   ```
-2. Copy the printed `API URL`, `ANON_KEY`, and `SERVICE_ROLE_KEY` into `apps/web/.env.local` and run `pnpm dev`.
 
 ---
 
@@ -58,7 +44,7 @@ FixSpin is an independent digital device-identity and repair-passport platform s
 ```bash
 pnpm -r typecheck        # TypeScript strict checks across shared, web, mobile
 pnpm -r lint             # ESLint across all packages
-pnpm -r test             # Vitest unit, crypto, scanner, and PGlite Postgres RLS suites
+pnpm -r test             # Vitest unit, crypto, scanner, and MongoDB service/security suites
 pnpm build               # Next.js production build
 pnpm --filter @fixspin/web test:e2e   # Playwright smoke tests
 ```

@@ -5,7 +5,6 @@ import {
   requireAuthenticatedActor,
   toErrorResponse
 } from "@/lib/request-context";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import {
   inviteBusinessMember,
   updateBusinessMemberStatus
@@ -18,16 +17,14 @@ export async function POST(
   const requestId = getRequestId(req);
   try {
     const { businessId } = await context.params;
-    const { actor, supabase } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Invalid JSON request body.", 400);
     }
 
-    const admin = getSupabaseAdminClient();
     const result = await inviteBusinessMember({
-      supabase,
-      admin,
+      db,
       actorId: actor.id,
       actorRole: actor.role,
       rawInput: { ...body, businessId },
@@ -43,16 +40,14 @@ export async function POST(
 export async function PATCH(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor, supabase } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Invalid JSON request body.", 400);
     }
 
-    const admin = getSupabaseAdminClient();
     const result = await updateBusinessMemberStatus({
-      supabase,
-      admin,
+      db,
       actorId: actor.id,
       actorRole: actor.role,
       rawInput: body,

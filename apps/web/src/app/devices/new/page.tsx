@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { RegisterDeviceForm } from "@/components/register-device-form";
+
+export const dynamic = "force-dynamic";
 
 export default async function NewDevicePage({
   searchParams
 }: {
   searchParams: Promise<{ identifier?: string; modelNumber?: string }>;
 }) {
-  const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Register a Device</h1>
@@ -20,12 +21,8 @@ export default async function NewDevicePage({
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor } = await getOptionalAuthenticatedActor();
+  if (!actor) {
     redirect("/login");
   }
 

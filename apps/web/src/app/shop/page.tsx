@@ -1,12 +1,14 @@
 import { redirect } from "next/navigation";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
+import { getActiveUserBusinessIds } from "@/lib/db/permissions";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { ShopPortalClient } from "@/components/shop-portal-client";
 
+export const dynamic = "force-dynamic";
+
 export default async function ShopPortalPage() {
-  const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Technician &amp; Shop Portal</h1>
@@ -15,63 +17,108 @@ export default async function ShopPortalPage() {
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor, db } = await getOptionalAuthenticatedActor();
+  if (!actor || !db) {
     redirect("/login");
   }
 
-  const { data: profile } = await supabase!
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  const now = new Date();
+  const activeBusinessIds = await getActiveUserBusinessIds(db, actor.id);
 
-  const userRole = (profile?.role as string | undefined) ?? "customer";
-  const nowIso = new Date().toISOString();
+  const grantOr: Array<Record<string, unknown>> = [
+    { granteeType: "user", granteeId: actor.id }
+  ];
+  if (activeBusinessIds.length > 0) {
+    grantOr.push({ granteeType: "business", granteeId: { $in: activeBusinessIds } });
+  }
 
-  const { data: grants } = await supabase!
-    .from("access_grants")
-    .select(
-      "id, device_id, scope, expires_at, devices(fixspin_id, brand, model)"
-    )
-    .is("revoked_at", null)
-    .gt("expires_at", nowIso)
-    .order("created_at", { ascending: false })
-    .limit(25);
+  const grants = await db
+    .collection<{
+      id: string;
+      deviceId: string;
+      scope: string[];
+      expiresAt: Date;
+    }>("access_grants")
+    .find({
+      revokedAt: null,
+      expiresAt: { $gt: now },
+      $or: grantOr
+    })
+    .sort({ createdAt: -1 })
+    .limit(25)
+    .toArray();
 
-  const grantedDevices = (grants ?? [])
-    .filter((g) => g.devices)
+  const devIds = [...new Set(grants.map((g) => g.deviceId))];
+  const devs =
+    devIds.length > 0
+      ? await db
+          .collection<{ id: string; fixspinId: string; brand: string; model: string }>("devices")
+          .find({ id: { $in: devIds } })
+          .toArray()
+      : [];
+  const devMap = new Map(devs.map((d) => [d.id, d]));
+
+  const grantedDevices = grants
     .map((g) => {
-      const dev = g.devices as unknown as {
-        fixspin_id: string;
-        brand: string;
-        model: string;
-      };
+      const dev = devMap.get(g.deviceId);
+      if (!dev) return null;
       return {
-        grantId: g.id as string,
-        deviceId: g.device_id as string,
-        fixspinId: dev.fixspin_id,
+        grantId: g.id,
+        deviceId: g.deviceId,
+        fixspinId: dev.fixspinId,
         brand: dev.brand,
         model: dev.model,
-        scope: (g.scope as string[]) ?? [],
-        expiresAt: g.expires_at as string
+        scope: g.scope ?? [],
+        expiresAt: g.expiresAt.toISOString()
       };
-    });
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-  const { data: shops } = await supabase!
-    .from("businesses")
-    .select("id, name, city, status")
-    .order("created_at", { ascending: false })
-    .limit(20);
+  const shopFilter =
+    actor.role === "platform_admin"
+      ? {}
+      : {
+          $or: [
+            { createdBy: actor.id },
+            ...(activeBusinessIds.length ? [{ id: { $in: activeBusinessIds } }] : [])
+          ]
+        };
 
-  const { data: members } = await supabase!
-    .from("business_members")
-    .select("id, business_id, user_id, member_role, status")
-    .limit(50);
+  const shops = await db
+    .collection<{ id: string; name: string; city: string | null; status: string }>("businesses")
+    .find(shopFilter)
+    .sort({ createdAt: -1 })
+    .limit(20)
+    .toArray();
+
+  const adminShopIds = (
+    await db
+      .collection<{ businessId: string }>("business_members")
+      .find({ userId: actor.id, memberRole: "shop_admin", status: "active" })
+      .toArray()
+  ).map((m) => m.businessId);
+
+  const memberFilter =
+    actor.role === "platform_admin"
+      ? {}
+      : {
+          $or: [
+            { userId: actor.id },
+            ...(adminShopIds.length ? [{ businessId: { $in: adminShopIds } }] : [])
+          ]
+        };
+
+  const members = await db
+    .collection<{
+      id: string;
+      businessId: string;
+      userId: string;
+      memberRole: string;
+      status: string;
+    }>("business_members")
+    .find(memberFilter)
+    .limit(50)
+    .toArray();
 
   return (
     <div className="space-y-6">
@@ -82,18 +129,16 @@ export default async function ShopPortalPage() {
         </p>
       </div>
       <ShopPortalClient
-        userRole={userRole}
+        userRole={actor.role}
         grantedDevices={grantedDevices}
-        shops={(shops ?? []) as Array<{ id: string; name: string; city: string | null; status: string }>}
-        members={
-          (members ?? []) as Array<{
-            id: string;
-            business_id: string;
-            user_id: string;
-            member_role: string;
-            status: string;
-          }>
-        }
+        shops={shops.map((s) => ({ id: s.id, name: s.name, city: s.city, status: s.status }))}
+        members={members.map((m) => ({
+          id: m.id,
+          business_id: m.businessId,
+          user_id: m.userId,
+          member_role: m.memberRole,
+          status: m.status
+        }))}
       />
     </div>
   );

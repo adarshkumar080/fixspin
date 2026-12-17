@@ -5,11 +5,14 @@ import {
   formatLocalDateTime,
   type RepairStatus
 } from "@fixspin/shared";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getPublicConfig, isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
+import { canViewRepairJob, getActiveUserBusinessIds } from "@/lib/db/permissions";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { CreateRepairForm } from "@/components/create-repair-form";
 import { Badge, Card } from "@/components/ui/primitives";
+
+export const dynamic = "force-dynamic";
 
 export default async function RepairsPage({
   searchParams
@@ -17,7 +20,7 @@ export default async function RepairsPage({
   searchParams: Promise<{ deviceId?: string; grantId?: string }>;
 }) {
   const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Repairs</h1>
@@ -26,21 +29,77 @@ export default async function RepairsPage({
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor, db } = await getOptionalAuthenticatedActor();
+  if (!actor || !db) {
     redirect("/login");
   }
 
   const sp = await searchParams;
-  const { data: jobs } = await supabase!
-    .from("repair_jobs")
-    .select("id, status, intake_notes, created_at, devices(fixspin_id, brand, model)")
-    .order("created_at", { ascending: false })
-    .limit(25);
+  const now = new Date();
+  const filter: Record<string, unknown> = {};
+  if (actor.role !== "platform_admin") {
+    const [owned, bizIds, userGrants] = await Promise.all([
+      db
+        .collection<{ deviceId: string }>("device_ownerships")
+        .find({ ownerId: actor.id, endedAt: null })
+        .toArray(),
+      getActiveUserBusinessIds(db, actor.id),
+      db
+        .collection<{ deviceId: string }>("access_grants")
+        .find({
+          granteeType: "user",
+          granteeId: actor.id,
+          revokedAt: null,
+          expiresAt: { $gt: now },
+          scope: "view_repairs"
+        })
+        .toArray()
+    ]);
+
+    const deviceIds = [
+      ...new Set([...owned.map((o) => o.deviceId), ...userGrants.map((g) => g.deviceId)])
+    ];
+    filter.$or = [
+      { technicianId: actor.id },
+      { customerId: actor.id },
+      ...(deviceIds.length ? [{ deviceId: { $in: deviceIds } }] : []),
+      ...(bizIds.length ? [{ businessId: { $in: bizIds } }] : [])
+    ];
+  }
+
+  const candidates = await db
+    .collection<{
+      id: string;
+      deviceId: string;
+      customerId: string;
+      technicianId: string | null;
+      businessId: string | null;
+      status: string;
+      intakeNotes: string;
+      createdAt: Date;
+    }>("repair_jobs")
+    .find(filter)
+    .sort({ createdAt: -1 })
+    .limit(40)
+    .toArray();
+
+  const jobs = [];
+  for (const j of candidates) {
+    if (await canViewRepairJob(db, j, actor.id, actor.role)) {
+      jobs.push(j);
+      if (jobs.length >= 25) break;
+    }
+  }
+
+  const devIds = [...new Set(jobs.map((j) => j.deviceId))];
+  const devs =
+    devIds.length > 0
+      ? await db
+          .collection<{ id: string; fixspinId: string; brand: string; model: string }>("devices")
+          .find({ id: { $in: devIds } })
+          .toArray()
+      : [];
+  const devMap = new Map(devs.map((d) => [d.id, d]));
 
   return (
     <div className="space-y-6">
@@ -55,7 +114,7 @@ export default async function RepairsPage({
         <CreateRepairForm deviceId={sp.deviceId} grantId={sp.grantId} />
       ) : null}
 
-      {!jobs || jobs.length === 0 ? (
+      {jobs.length === 0 ? (
         <Card>
           <p className="text-sm font-medium text-slate-800">No repair jobs found.</p>
           <p className="mt-1 text-sm text-slate-600">
@@ -70,31 +129,27 @@ export default async function RepairsPage({
       ) : (
         <div className="space-y-3">
           {jobs.map((job) => {
-            const dev = job.devices as unknown as {
-              fixspin_id: string;
-              brand: string;
-              model: string;
-            } | null;
+            const dev = devMap.get(job.deviceId);
             return (
-              <Card key={job.id as string} className="flex flex-wrap items-center justify-between gap-3">
+              <Card key={job.id} className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="font-mono text-xs font-bold text-teal-900">
-                    {dev?.fixspin_id ?? "Device"}
+                    {dev?.fixspinId ?? "Device"}
                   </p>
                   <h2 className="text-base font-semibold text-slate-900">
                     {dev ? `${dev.brand} ${dev.model}` : "Repair Job"}
                   </h2>
-                  <p className="mt-1 text-sm text-slate-600">{job.intake_notes as string}</p>
+                  <p className="mt-1 text-sm text-slate-600">{job.intakeNotes}</p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Opened {formatLocalDateTime(job.created_at as string, cfg.timeZone, cfg.locale)}
+                    Opened {formatLocalDateTime(job.createdAt, cfg.timeZone, cfg.locale)}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <Badge tone="info">
-                    {REPAIR_STATUS_LABELS[job.status as RepairStatus] ?? (job.status as string)}
+                    {REPAIR_STATUS_LABELS[job.status as RepairStatus] ?? job.status}
                   </Badge>
                   <Link
-                    href={`/repairs/${encodeURIComponent(job.id as string)}`}
+                    href={`/repairs/${encodeURIComponent(job.id)}`}
                     className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50"
                   >
                     Open job

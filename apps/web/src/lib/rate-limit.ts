@@ -1,12 +1,12 @@
 import { AppError, ERROR_CODES } from "@fixspin/shared";
-import { getPublicConfig, getServerSecrets } from "@/lib/env";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getServerSecrets, isMongoConfigured } from "@/lib/env";
+import { getDb } from "@/lib/db/mongo";
 
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   resetAtIso: string;
-  backend: "upstash" | "supabase-db" | "memory-dev";
+  backend: "upstash" | "mongodb" | "memory-dev";
 }
 
 interface MemoryBucket {
@@ -17,18 +17,17 @@ interface MemoryBucket {
 const devMemoryBuckets = new Map<string, MemoryBucket>();
 
 /**
- * Rate limiter adapter (§4):
+ * Rate limiter adapter:
  * 1) Upstash Redis REST API if configured
- * 2) Supabase Postgres `check_rate_limit_db` RPC if Supabase service-role is configured
- * 3) Conservative in-memory limiter for local dev only (documented not production-safe).
+ * 2) MongoDB `rate_limits` collection
+ * 3) Conservative in-memory limiter for local dev/tests only
  */
 export async function checkRateLimit(args: {
   key: string;
   limit: number;
   windowSeconds: number;
 }): Promise<RateLimitResult> {
-  const { upstashUrl, upstashToken, serviceRoleKey } = getServerSecrets();
-  const publicCfg = getPublicConfig();
+  const { upstashUrl, upstashToken } = getServerSecrets();
   const now = Date.now();
 
   if (upstashUrl && upstashToken) {
@@ -50,36 +49,50 @@ export async function checkRateLimit(args: {
             cache: "no-store"
           });
         }
-        const allowed = count <= args.limit;
         return {
-          allowed,
+          allowed: count <= args.limit,
           remaining: Math.max(0, args.limit - count),
           resetAtIso: new Date(now + args.windowSeconds * 1000).toISOString(),
           backend: "upstash"
         };
       }
     } catch {
-      // Fall through to DB-backed limiter
+      // Fall through to MongoDB limiter
     }
   }
 
-  if (publicCfg.configured && serviceRoleKey) {
+  if (isMongoConfigured()) {
     try {
-      const admin = getSupabaseAdminClient();
-      const { data, error } = await admin.rpc("check_rate_limit_db", {
-        p_bucket_key: args.key,
-        p_limit: args.limit,
-        p_window_seconds: args.windowSeconds
-      });
-      if (!error && data && typeof data === "object") {
-        const row = data as { allowed: boolean; remaining: number; resetAtIso: string };
-        return {
-          allowed: Boolean(row.allowed),
-          remaining: Number(row.remaining ?? 0),
-          resetAtIso: String(row.resetAtIso ?? new Date(now + args.windowSeconds * 1000).toISOString()),
-          backend: "supabase-db"
-        };
-      }
+      const db = await getDb();
+      const nowDate = new Date(now);
+      const nextReset = new Date(now + Math.max(1, args.windowSeconds) * 1000);
+      const col = db.collection<{ bucketKey: string; count: number; windowResetAt: Date }>(
+        "rate_limits"
+      );
+
+      // Reset expired bucket atomically if needed, then increment
+      await col.updateOne(
+        { bucketKey: args.key, windowResetAt: { $lte: nowDate } },
+        { $set: { count: 0, windowResetAt: nextReset } }
+      );
+
+      const updated = await col.findOneAndUpdate(
+        { bucketKey: args.key },
+        {
+          $inc: { count: 1 },
+          $setOnInsert: { windowResetAt: nextReset }
+        },
+        { upsert: true, returnDocument: "after" }
+      );
+
+      const count = updated?.count ?? 1;
+      const resetAt = updated?.windowResetAt ?? nextReset;
+      return {
+        allowed: count <= args.limit,
+        remaining: Math.max(0, args.limit - count),
+        resetAtIso: resetAt.toISOString(),
+        backend: "mongodb"
+      };
     } catch {
       // Fall through to local dev memory limiter
     }

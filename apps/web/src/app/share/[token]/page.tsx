@@ -9,11 +9,13 @@ import {
   type DeviceStatus,
   type VerificationState
 } from "@fixspin/shared";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { resolveShareLinkViaSupabase } from "@/lib/services/transfer-service";
+import { getPublicConfig, isMongoConfigured } from "@/lib/env";
+import { getDb } from "@/lib/db/mongo";
+import { resolveShareLinkInMongo } from "@/lib/services/transfer-service";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { Alert, Badge, Card } from "@/components/ui/primitives";
+
+export const dynamic = "force-dynamic";
 
 export default async function PublicSharePassportPage({
   params
@@ -23,7 +25,7 @@ export default async function PublicSharePassportPage({
   const { token } = await params;
   const cfg = getPublicConfig();
 
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Shared Device Passport</h1>
@@ -34,9 +36,9 @@ export default async function PublicSharePassportPage({
 
   let passport = null;
   try {
-    const admin = getSupabaseAdminClient();
-    passport = await resolveShareLinkViaSupabase({
-      admin,
+    const db = await getDb();
+    passport = await resolveShareLinkInMongo({
+      db,
       rawToken: decodeURIComponent(token)
     });
   } catch {

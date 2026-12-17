@@ -5,12 +5,13 @@ import {
   requireAuthenticatedActor,
   toErrorResponse
 } from "@/lib/request-context";
-import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { clearSessionCookie } from "@/lib/auth/session";
+import { anonymizeAccountInMongo } from "@/lib/services/account-service";
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor, supabase } = await requireAuthenticatedActor();
+    const { actor, db } = await requireAuthenticatedActor(req);
     const body = (await req.json().catch(() => null)) as { confirmPhrase?: string } | null;
 
     if (body?.confirmPhrase?.trim() !== "DELETE MY ACCOUNT") {
@@ -21,22 +22,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const admin = getSupabaseAdminClient();
-    const { data, error } = await admin.rpc("anonymize_account_tx", {
-      p_actor_id: actor.id,
-      p_request_id: requestId
+    const result = await anonymizeAccountInMongo({
+      db,
+      actorId: actor.id,
+      requestId
     });
+    await clearSessionCookie();
 
-    if (error) {
-      if (error.code === "23514" || error.message.includes("CONFLICT")) {
-        throw new AppError(ERROR_CODES.CONFLICT, error.message, 409);
-      }
-      throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to anonymize account.", 500);
-    }
-
-    await supabase.auth.signOut();
-
-    return NextResponse.json(data, { headers: { "x-request-id": requestId } });
+    return NextResponse.json(result, { headers: { "x-request-id": requestId } });
   } catch (err) {
     return toErrorResponse(err, requestId);
   }

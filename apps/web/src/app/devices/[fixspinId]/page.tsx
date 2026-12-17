@@ -11,13 +11,15 @@ import {
   type DeviceStatus,
   type VerificationState
 } from "@fixspin/shared";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getPublicConfig, isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { getDevicePassportByFixSpinId } from "@/lib/services/device-service";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { DeviceAccessPanel } from "@/components/device-access-panel";
 import { DeviceTransferSharePanel } from "@/components/device-transfer-share-panel";
 import { Alert, Badge, Card } from "@/components/ui/primitives";
+
+export const dynamic = "force-dynamic";
 
 export default async function DevicePassportPage({
   params
@@ -27,7 +29,7 @@ export default async function DevicePassportPage({
   const { fixspinId } = await params;
   const cfg = getPublicConfig();
 
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Device Passport</h1>
@@ -36,32 +38,20 @@ export default async function DevicePassportPage({
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor, db } = await getOptionalAuthenticatedActor();
+  if (!actor || !db) {
     redirect("/login");
   }
-
-  const { data: profile } = await supabase!
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const role = (profile?.role as "customer" | "technician" | "shop_admin" | "platform_admin") ?? "customer";
 
   let passport = null;
   try {
     passport = await getDevicePassportByFixSpinId({
-      supabase: supabase!,
-      admin: null,
-      actorId: user.id,
-      actorRole: role,
+      db,
+      actorId: actor.id,
+      actorRole: actor.role,
       rawFixSpinId: decodeURIComponent(fixspinId),
-      requestId: "ssr-passport"
+      requestId: "ssr-passport",
+      ...(actor.role === "platform_admin" ? { adminReason: "Platform admin passport inspection" } : {})
     });
   } catch {
     passport = null;
@@ -97,22 +87,49 @@ export default async function DevicePassportPage({
   }> = [];
 
   if (passport.accessMode === "owner") {
-    const [{ data: gRows }, { data: sRows }] = await Promise.all([
-      supabase!
-        .from("access_grants")
-        .select("id, grantee_type, grantee_id, scope, expires_at, revoked_at, created_at")
-        .eq("device_id", passport.id)
-        .order("created_at", { ascending: false })
-        .limit(20),
-      supabase!
-        .from("share_links")
-        .select("id, scope, expires_at, revoked_at")
-        .eq("device_id", passport.id)
-        .order("created_at", { ascending: false })
+    const [gRows, sRows] = await Promise.all([
+      db
+        .collection<{
+          id: string;
+          granteeType: string;
+          granteeId: string;
+          scope: string[];
+          expiresAt: Date;
+          revokedAt: Date | null;
+          createdAt: Date;
+        }>("access_grants")
+        .find({ deviceId: passport.id })
+        .sort({ createdAt: -1 })
         .limit(20)
+        .toArray(),
+      db
+        .collection<{
+          id: string;
+          scope: string[];
+          expiresAt: Date;
+          revokedAt: Date | null;
+        }>("share_links")
+        .find({ deviceId: passport.id })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .toArray()
     ]);
-    initialGrants = (gRows ?? []) as typeof initialGrants;
-    initialShareLinks = (sRows ?? []) as typeof initialShareLinks;
+
+    initialGrants = gRows.map((g) => ({
+      id: g.id,
+      grantee_type: g.granteeType,
+      grantee_id: g.granteeId,
+      scope: g.scope,
+      expires_at: g.expiresAt.toISOString(),
+      revoked_at: g.revokedAt ? g.revokedAt.toISOString() : null,
+      created_at: g.createdAt.toISOString()
+    }));
+    initialShareLinks = sRows.map((l) => ({
+      id: l.id,
+      scope: l.scope,
+      expires_at: l.expiresAt.toISOString(),
+      revoked_at: l.revokedAt ? l.revokedAt.toISOString() : null
+    }));
   }
 
   const canSeeRepairs =
@@ -138,24 +155,54 @@ export default async function DevicePassportPage({
   }> = [];
 
   if (canSeeRepairs) {
-    const [{ data: rr }, { data: ra }] = await Promise.all([
-      supabase!
-        .from("repair_records")
-        .select("id, repair_job_id, summary, work_performed, total_amount_paise, currency, finalized_at")
-        .eq("device_id", passport.id)
-        .order("finalized_at", { ascending: false })
-        .limit(20),
-      supabase!
-        .from("repair_amendments")
-        .select("id, amends_record_id, reason, field_diff, created_at")
-        .order("created_at", { ascending: true })
+    const rr = await db
+      .collection<{
+        id: string;
+        repairJobId: string;
+        summary: string;
+        workPerformed: string;
+        totalAmountPaise: number;
+        currency: string;
+        finalizedAt: Date;
+      }>("repair_records")
+      .find({ deviceId: passport.id })
+      .sort({ finalizedAt: -1 })
+      .limit(20)
+      .toArray();
+
+    repairRecords = rr.map((r) => ({
+      id: r.id,
+      repair_job_id: r.repairJobId,
+      summary: r.summary,
+      work_performed: r.workPerformed,
+      total_amount_paise: r.totalAmountPaise,
+      currency: r.currency,
+      finalized_at: r.finalizedAt.toISOString()
+    }));
+
+    const recIds = repairRecords.map((r) => r.id);
+    if (recIds.length > 0) {
+      const ra = await db
+        .collection<{
+          id: string;
+          amendsRecordId: string;
+          reason: string;
+          fieldDiff: Record<string, { from: string; to: string }>;
+          createdAt: Date;
+        }>("repair_amendments")
+        .find({ amendsRecordId: { $in: recIds } })
+        .sort({ createdAt: 1 })
         .limit(50)
-    ]);
-    repairRecords = (rr ?? []) as typeof repairRecords;
-    const recIds = new Set(repairRecords.map((r) => r.id));
-    repairAmendments = ((ra ?? []) as typeof repairAmendments).filter((a) =>
-      recIds.has(a.amends_record_id)
-    );
+        .toArray();
+
+      repairAmendments = ra.map((a) => ({
+        id: a.id,
+        amends_record_id: a.amendsRecordId,
+        reason: a.reason,
+        field_diff: a.fieldDiff,
+        created_at: a.createdAt.toISOString()
+      }));
+    }
   }
 
   return (
@@ -245,9 +292,7 @@ export default async function DevicePassportPage({
       {canSeeRepairs ? (
         <Card className="space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900">
-              Repair Passport History
-            </h2>
+            <h2 className="text-base font-semibold text-slate-900">Repair Passport History</h2>
             <Link href="/repairs" className="text-xs font-semibold text-teal-800 underline">
               View all repair jobs
             </Link>
@@ -257,11 +302,9 @@ export default async function DevicePassportPage({
           ) : (
             <ul className="space-y-3 text-sm">
               {repairRecords.map((rec) => {
-                const linked = repairAmendments.filter(
-                  (a) => a.amends_record_id === rec.id
-                );
+                const linked = repairAmendments.filter((a) => a.amends_record_id === rec.id);
                 return (
-                  <li key={rec.id} className="rounded-md border border-slate-200 p-4 space-y-2">
+                  <li key={rec.id} className="space-y-2 rounded-md border border-slate-200 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-semibold text-slate-900">{rec.summary}</p>
                       <span className="text-xs font-semibold text-slate-700">

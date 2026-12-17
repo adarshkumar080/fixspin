@@ -14,7 +14,7 @@ Format: `Decision | Reason | Date`
 - **Defer `ownership_transfers`, `share_links`, and `subscriptions` table creation to Phase 4 / Phase 6** | Follows §8 phased delivery; tables are fully specified in `docs/DATA_MODEL.md` now and migrated cleanly in Phase 4 (`202612060005`) and Phase 6 (`202612060006`). | 2026-12-06
 - **DB-backed `rate_limits` RPC sits between Upstash Redis and local-dev memory fallback** | Provides multi-instance rate limiting against Supabase Postgres even when Upstash Redis is not configured. | 2026-12-06
 - **Repair certificate uses print-ready HTML/CSS (`window.print()`) with masked identifiers** | Avoids unconfigured external PDF binary/service dependencies while surfacing honest `"Payment setup required"` gating on `/pricing`. | 2026-12-06
-- **Replace Cloudflare Turnstile widget with lightweight HMAC-signed Human Check CAPTCHA (`/api/captcha`) and disable Supabase server-side Turnstile (`[auth.captcha] enabled = false`)** | Eliminates Turnstile test-key banners, third-party script lag on low-end devices, and local/hackathon signup failures while keeping single-use HMAC-signed anti-bot protection and rate limiting. | 2026-12-17
+- **Replace Cloudflare Turnstile widget with lightweight HMAC-signed Human Check CAPTCHA (`/api/captcha`) and replace Supabase + Docker with MongoDB Atlas (`mongodb` driver + GridFS + scrypt HttpOnly cookie sessions)** | Eliminates Turnstile test-key banners, third-party script lag, and local Docker/WSL2 issues while keeping single-use HMAC-signed anti-bot protection, server-enforced RBAC/ownership/grant isolation, transactional multi-document mutations, and rate limiting. | 2026-12-17
 
 ---
 
@@ -24,13 +24,11 @@ Format: `Decision | Reason | Date`
 - [x] Node.js `v26.13.0`
 - [x] pnpm `12.26.0`
 - [x] Git `2.56.0`
-- [ ] Docker Desktop / local PostgreSQL (not installed on host — required for `supabase start` and `supabase test db`)
-- [ ] Supabase CLI global install or `npx supabase` with Docker running
 
-### Required Environment Variables (`.env.local` in `apps/web` / root `.env`)
-- [ ] `NEXT_PUBLIC_SUPABASE_URL`
-- [ ] `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` (server-only)
-- [ ] `FIXSPIN_ENCRYPTION_KEY` (32-byte hex)
-- [ ] `FIXSPIN_IDENTIFIER_HMAC_KEY` (32-byte hex)
-- [ ] Optional: `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (falls back to DB rate limiter / local dev memory limiter)
+### Required Environment Variables (`.env.local` in `apps/web`)
+- [ ] `MONGODB_URI` (server-only MongoDB Atlas / MongoDB connection string)
+- [ ] `MONGODB_DB_NAME` (defaults to `fixspin`)
+- [ ] `FIXSPIN_SESSION_SECRET` (32-byte hex, server-only)
+- [ ] `FIXSPIN_ENCRYPTION_KEY` (32-byte hex, server-only)
+- [ ] `FIXSPIN_IDENTIFIER_HMAC_KEY` (32-byte hex, server-only)
+- [ ] Optional: `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (falls back to MongoDB `rate_limits` / local dev memory limiter)

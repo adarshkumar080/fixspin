@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { Badge, Card } from "@/components/ui/primitives";
 
+export const dynamic = "force-dynamic";
+
 export default async function DashboardPage() {
-  const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">Dashboard</h1>
@@ -16,32 +17,19 @@ export default async function DashboardPage() {
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor } = await getOptionalAuthenticatedActor();
+  if (!actor) {
     redirect("/login");
   }
-
-  const { data: profile } = await supabase!
-    .from("profiles")
-    .select("display_name, role")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const role = (profile?.role as string | undefined) ?? "customer";
-  const displayName = (profile?.display_name as string | undefined) ?? "Member";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Welcome, {displayName}</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Welcome, {actor.displayName}</h1>
           <p className="text-sm text-slate-600">Account role and active workspace modules</p>
         </div>
-        <Badge tone="info">{role}</Badge>
+        <Badge tone="info">{actor.role}</Badge>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -134,7 +122,28 @@ export default async function DashboardPage() {
             <Link href="/pricing" className="text-sm font-semibold text-teal-800 underline">
               View Plans
             </Link>
-            <Badge tone="warning">Payment setup required</Badge>
+            <Badge tone="warning">Optional Razorpay</Badge>
+          </div>
+        </Card>
+
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">Account &amp; Backup Email</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Manage sign-in details, verified backup email, data export, and account deletion.
+          </p>
+          <div className="mt-3 flex gap-4">
+            <Link
+              href="/settings/account"
+              className="text-sm font-semibold text-teal-800 underline"
+            >
+              Account Settings
+            </Link>
+            <Link
+              href="/settings/privacy"
+              className="text-sm font-semibold text-teal-800 underline"
+            >
+              Privacy
+            </Link>
           </div>
         </Card>
       </div>

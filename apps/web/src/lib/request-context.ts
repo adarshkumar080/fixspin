@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import type { Db } from "mongodb";
 import { AppError, ERROR_CODES, isAppError } from "@fixspin/shared";
 import type { UserRole } from "@fixspin/shared";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isMongoConfigured } from "@/lib/env";
+import { getDb } from "@/lib/db/mongo";
+import { extractSessionToken, getUserFromSessionToken } from "@/lib/auth/session";
 
 export function getRequestId(req?: Request): string {
   const hdr = req?.headers.get("x-request-id")?.trim();
@@ -20,53 +23,72 @@ export function getClientIp(req: Request): string {
 
 export interface AuthenticatedActor {
   id: string;
+  email: string;
   role: UserRole;
   displayName: string;
   preferredLocale: string;
   preferredTimeZone: string;
 }
 
-export async function requireAuthenticatedActor(): Promise<{
-  actor: AuthenticatedActor;
-  supabase: NonNullable<Awaited<ReturnType<typeof getSupabaseServerClient>>>;
+export async function getOptionalAuthenticatedActor(req?: Request): Promise<{
+  actor: AuthenticatedActor | null;
+  db: Db | null;
 }> {
-  const supabase = await getSupabaseServerClient();
-  if (!supabase) {
+  if (!isMongoConfigured()) {
+    return { actor: null, db: null };
+  }
+  try {
+    const db = await getDb();
+    const token = await extractSessionToken(req);
+    const user = await getUserFromSessionToken(db, token);
+    if (!user) {
+      return { actor: null, db };
+    }
+    return {
+      actor: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        displayName: user.displayName,
+        preferredLocale: user.preferredLocale || "en-IN",
+        preferredTimeZone: user.preferredTimezone || "Asia/Kolkata"
+      },
+      db
+    };
+  } catch {
+    return { actor: null, db: null };
+  }
+}
+
+export async function requireAuthenticatedActor(req?: Request): Promise<{
+  actor: AuthenticatedActor;
+  db: Db;
+}> {
+  if (!isMongoConfigured()) {
     throw new AppError(
       ERROR_CODES.SETUP_REQUIRED,
-      "Supabase environment variables are not configured.",
+      "MongoDB connection string (MONGODB_URI) is not configured.",
       503
     );
   }
 
-  const {
-    data: { user },
-    error: authError
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
+  const db = await getDb();
+  const token = await extractSessionToken(req);
+  const user = await getUserFromSessionToken(db, token);
+  if (!user) {
     throw new AppError(ERROR_CODES.UNAUTHORIZED, "Authentication required.", 401);
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id, role, display_name, preferred_locale, preferred_timezone")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    throw new AppError(ERROR_CODES.FORBIDDEN, "User profile is unavailable.", 403);
   }
 
   return {
     actor: {
-      id: profile.id as string,
-      role: profile.role as UserRole,
-      displayName: profile.display_name as string,
-      preferredLocale: (profile.preferred_locale as string) || "en-IN",
-      preferredTimeZone: (profile.preferred_timezone as string) || "Asia/Kolkata"
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      displayName: user.displayName,
+      preferredLocale: user.preferredLocale || "en-IN",
+      preferredTimeZone: user.preferredTimezone || "Asia/Kolkata"
     },
-    supabase
+    db
   };
 }
 

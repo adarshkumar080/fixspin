@@ -9,8 +9,7 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "test:e2e": "pnpm --filter @fixspin/web test:e2e",
-    "db:test": "supabase test db"
+    "test:e2e": "pnpm --filter @fixspin/web test:e2e"
   },
   "devDependencies": {
     "typescript": "^5.8.2"

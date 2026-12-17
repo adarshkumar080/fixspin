@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { MESSAGES_EN } from "@fixspin/shared";
-import { getPublicConfig } from "@/lib/env";
+import { isMongoConfigured } from "@/lib/env";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { Card } from "@/components/ui/primitives";
 
+export const dynamic = "force-dynamic";
+
 export default function HomePage() {
-  const cfg = getPublicConfig();
+  const configured = isMongoConfigured();
 
   return (
     <div className="space-y-8">
-      {!cfg.configured ? <SetupRequiredBanner context="Authentication and device storage" /> : null}
+      {!configured ? <SetupRequiredBanner context="Authentication and device storage" /> : null}
 
       <section className="space-y-4">
         <p className="inline-block rounded-full border border-teal-300 bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-900">

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "mongodb";
 import {
   AppError,
   CreateShareLinkInputSchema,
@@ -12,12 +14,15 @@ import {
   hashOpaqueToken,
   hashRecipientEmail
 } from "@fixspin/shared/crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireCryptoConfig } from "@/lib/env";
+import { runInMongoTransaction } from "@/lib/db/mongo";
+import { writeAuditLog } from "@/lib/db/audit";
+import { isCurrentDeviceOwner } from "@/lib/db/permissions";
 
-export async function initiateTransferViaSupabase(args: {
-  admin: SupabaseClient;
+export async function initiateTransferInMongo(args: {
+  db: Db;
   actorId: string;
+  actorRole: UserRole;
   rawInput: unknown;
   requestId: string;
 }): Promise<{ transferId: string; inviteToken: string }> {
@@ -35,35 +40,73 @@ export async function initiateTransferViaSupabase(args: {
   const tokenHash = hashOpaqueToken(inviteToken, cryptoCfg.hmacKeyHex);
   const toEmailHash = hashRecipientEmail(input.toEmail, cryptoCfg.hmacKeyHex);
 
-  const { data, error } = await args.admin.rpc("initiate_transfer_tx", {
-    p_actor_id: args.actorId,
-    p_device_id: input.deviceId,
-    p_to_email_hash: toEmailHash,
-    p_token_hash: tokenHash,
-    p_expiry_days: input.expiryDays,
-    p_request_id: args.requestId
-  });
-
-  if (error || !data) {
-    if (error?.code === "42501") {
-      throw new AppError(ERROR_CODES.FORBIDDEN, error.message, 403);
+  const transferId = await runInMongoTransaction(async (txDb, session) => {
+    const opts = session ? { session } : undefined;
+    if (!(await isCurrentDeviceOwner(txDb, input.deviceId, args.actorId))) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, "Only current owner may initiate a transfer.", 403);
     }
-    if (error?.code === "23505") {
+
+    const now = new Date();
+    // Expire stale pending transfers before inserting
+    await txDb.collection("ownership_transfers").updateMany(
+      { deviceId: input.deviceId, status: "pending", expiresAt: { $lte: now } },
+      { $set: { status: "expired" } },
+      opts
+    );
+
+    const days = Math.max(1, Math.min(input.expiryDays ?? 7, 30));
+    const expiresAt = new Date(now.getTime() + days * 86_400_000);
+    const id = randomUUID();
+
+    try {
+      await txDb.collection("ownership_transfers").insertOne(
+        {
+          _id: id as unknown as never,
+          id,
+          deviceId: input.deviceId,
+          fromOwnerId: args.actorId,
+          toEmailHash,
+          toUserId: null,
+          tokenHash,
+          status: "pending",
+          expiresAt,
+          completedAt: null,
+          createdAt: now
+        },
+        opts
+      );
+    } catch {
       throw new AppError(
         ERROR_CODES.CONFLICT,
         "A pending ownership transfer already exists for this device.",
         409
       );
     }
-    throw new AppError(ERROR_CODES.INTERNAL_ERROR, "Unable to initiate transfer.", 500);
-  }
 
-  return { transferId: String(data), inviteToken };
+    await writeAuditLog(
+      txDb,
+      {
+        actorId: args.actorId,
+        actorRole: args.actorRole,
+        action: "transfer.initiated",
+        targetType: "ownership_transfer",
+        targetId: id,
+        requestId: args.requestId,
+        metadata: { device_id: input.deviceId, expires_days: days }
+      },
+      session
+    );
+
+    return id;
+  });
+
+  return { transferId, inviteToken };
 }
 
-export async function handleTransferActionViaSupabase(args: {
-  admin: SupabaseClient;
+export async function handleTransferActionInMongo(args: {
+  db: Db;
   actorId: string;
+  actorRole: UserRole;
   actorEmail: string;
   transferId: string;
   rawInput: unknown;
@@ -84,51 +127,197 @@ export async function handleTransferActionViaSupabase(args: {
     if (!input.token) {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Transfer token is required.", 400);
     }
+    if (args.actorRole !== "customer") {
+      throw new AppError(
+        ERROR_CODES.FORBIDDEN,
+        "Only customer accounts may accept device ownership.",
+        403
+      );
+    }
+
     const tokenHash = hashOpaqueToken(input.token, cryptoCfg.hmacKeyHex);
     const actorEmailHash = hashRecipientEmail(args.actorEmail, cryptoCfg.hmacKeyHex);
 
-    const { data, error } = await args.admin.rpc("accept_transfer_tx", {
-      p_actor_id: args.actorId,
-      p_token_hash: tokenHash,
-      p_actor_email_hash: actorEmailHash,
-      p_request_id: args.requestId
-    });
+    return runInMongoTransaction(async (txDb, session) => {
+      const opts = session ? { session } : undefined;
+      const now = new Date();
+      const transfer = await txDb
+        .collection<{
+          id: string;
+          deviceId: string;
+          fromOwnerId: string;
+          toEmailHash: string;
+          status: string;
+          expiresAt: Date;
+        }>("ownership_transfers")
+        .findOne({ tokenHash }, opts);
 
-    if (error || !data) {
-      if (error?.code === "42501") {
-        throw new AppError(ERROR_CODES.FORBIDDEN, error.message, 403);
+      if (!transfer) {
+        throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Transfer not found.", 404);
       }
-      if (error?.code === "22023") {
-        throw new AppError(ERROR_CODES.CONFLICT, error.message, 409);
+      if (transfer.status !== "pending") {
+        throw new AppError(ERROR_CODES.CONFLICT, "Transfer is no longer pending.", 409);
       }
+      if (transfer.expiresAt <= now) {
+        await txDb
+          .collection("ownership_transfers")
+          .updateOne({ id: transfer.id }, { $set: { status: "expired" } }, opts);
+        throw new AppError(ERROR_CODES.CONFLICT, "Transfer invitation has expired.", 409);
+      }
+      if (transfer.fromOwnerId === args.actorId) {
+        throw new AppError(ERROR_CODES.FORBIDDEN, "Cannot transfer device to yourself.", 403);
+      }
+      if (transfer.toEmailHash !== actorEmailHash) {
+        throw new AppError(
+          ERROR_CODES.FORBIDDEN,
+          "Transfer invitation is addressed to another email.",
+          403
+        );
+      }
+
+      // Close prior owner tenure & open new owner tenure atomically (§5.5)
+      await txDb
+        .collection("device_ownerships")
+        .updateMany({ deviceId: transfer.deviceId, endedAt: null }, { $set: { endedAt: now } }, opts);
+
+      const newOwnId = randomUUID();
+      await txDb.collection("device_ownerships").insertOne(
+        {
+          _id: newOwnId as unknown as never,
+          id: newOwnId,
+          deviceId: transfer.deviceId,
+          ownerId: args.actorId,
+          acquisitionType: "transfer",
+          startedAt: now,
+          endedAt: null,
+          createdAt: now
+        },
+        opts
+      );
+
+      // Revoke ALL prior owner's active access codes, grants, and share links
+      await txDb
+        .collection("access_codes")
+        .updateMany({ deviceId: transfer.deviceId, revokedAt: null }, { $set: { revokedAt: now } }, opts);
+      await txDb.collection("access_grants").updateMany(
+        { deviceId: transfer.deviceId, revokedAt: null },
+        { $set: { revokedAt: now, revokedBy: args.actorId } },
+        opts
+      );
+      await txDb
+        .collection("share_links")
+        .updateMany({ deviceId: transfer.deviceId, revokedAt: null }, { $set: { revokedAt: now } }, opts);
+
+      await txDb.collection("ownership_transfers").updateOne(
+        { id: transfer.id },
+        { $set: { status: "accepted", toUserId: args.actorId, completedAt: now } },
+        opts
+      );
+
+      await txDb
+        .collection("devices")
+        .updateOne({ id: transfer.deviceId }, { $set: { status: "active", updatedAt: now } }, opts);
+
+      await writeAuditLog(
+        txDb,
+        {
+          actorId: args.actorId,
+          actorRole: args.actorRole,
+          action: "transfer.accepted",
+          targetType: "ownership_transfer",
+          targetId: transfer.id,
+          requestId: args.requestId,
+          metadata: { device_id: transfer.deviceId }
+        },
+        session
+      );
+
+      return { transferId: transfer.id, deviceId: transfer.deviceId };
+    });
+  }
+
+  return runInMongoTransaction(async (txDb, session) => {
+    const opts = session ? { session } : undefined;
+    const now = new Date();
+    const transfer = await txDb
+      .collection<{
+        id: string;
+        deviceId: string;
+        fromOwnerId: string;
+        toUserId: string | null;
+        status: string;
+      }>("ownership_transfers")
+      .findOne({ id: args.transferId }, opts);
+
+    if (!transfer) {
       throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Transfer not found.", 404);
     }
-    return data as Record<string, unknown>;
-  }
 
-  const { data, error } = await args.admin.rpc("cancel_or_dispute_transfer_tx", {
-    p_actor_id: args.actorId,
-    p_transfer_id: args.transferId,
-    p_action: input.action,
-    p_reason: input.reason ?? null,
-    p_request_id: args.requestId
+    if (input.action === "cancel") {
+      if (transfer.fromOwnerId !== args.actorId && args.actorRole !== "platform_admin") {
+        throw new AppError(ERROR_CODES.FORBIDDEN, "Not authorized to cancel this transfer.", 403);
+      }
+      if (transfer.status !== "pending") {
+        throw new AppError(ERROR_CODES.CONFLICT, "Only pending transfers can be cancelled.", 409);
+      }
+      await txDb
+        .collection("ownership_transfers")
+        .updateOne({ id: transfer.id }, { $set: { status: "cancelled" } }, opts);
+    } else if (input.action === "dispute") {
+      if (
+        transfer.fromOwnerId !== args.actorId &&
+        transfer.toUserId !== args.actorId &&
+        args.actorRole !== "platform_admin"
+      ) {
+        throw new AppError(ERROR_CODES.FORBIDDEN, "Not authorized to dispute this transfer.", 403);
+      }
+      await txDb
+        .collection("ownership_transfers")
+        .updateOne({ id: transfer.id }, { $set: { status: "disputed" } }, opts);
+      await txDb
+        .collection("devices")
+        .updateOne({ id: transfer.deviceId }, { $set: { status: "disputed", updatedAt: now } }, opts);
+
+      const disputeId = randomUUID();
+      await txDb.collection("disputes").insertOne(
+        {
+          _id: disputeId as unknown as never,
+          id: disputeId,
+          deviceId: transfer.deviceId,
+          repairJobId: null,
+          openedBy: args.actorId,
+          reason: input.reason?.trim() || "Transfer disputed",
+          status: "open",
+          resolutionNotes: null,
+          resolvedBy: null,
+          resolvedAt: null,
+          createdAt: now,
+          updatedAt: now
+        },
+        opts
+      );
+    }
+
+    await writeAuditLog(
+      txDb,
+      {
+        actorId: args.actorId,
+        actorRole: args.actorRole,
+        action: `transfer.${input.action}`,
+        targetType: "ownership_transfer",
+        targetId: transfer.id,
+        requestId: args.requestId,
+        metadata: { device_id: transfer.deviceId }
+      },
+      session
+    );
+
+    return { transferId: transfer.id, action: input.action, at: now.toISOString() };
   });
-
-  if (error || !data) {
-    if (error?.code === "42501") {
-      throw new AppError(ERROR_CODES.FORBIDDEN, error.message, 403);
-    }
-    if (error?.code === "22023") {
-      throw new AppError(ERROR_CODES.CONFLICT, error.message, 409);
-    }
-    throw new AppError(ERROR_CODES.NOT_FOUND_OR_DENIED, "Transfer not found.", 404);
-  }
-  return data as Record<string, unknown>;
 }
 
-export async function createShareLinkViaSupabase(args: {
-  supabase: SupabaseClient;
-  admin: SupabaseClient;
+export async function createShareLinkInMongo(args: {
+  db: Db;
   actorId: string;
   actorRole: UserRole;
   rawInput: unknown;
@@ -143,57 +332,68 @@ export async function createShareLinkViaSupabase(args: {
     );
   }
   const input = parsed.data;
+  if (!(await isCurrentDeviceOwner(args.db, input.deviceId, args.actorId))) {
+    throw new AppError(
+      ERROR_CODES.FORBIDDEN,
+      "Only the current device owner can create share links.",
+      403
+    );
+  }
+
   const cryptoCfg = requireCryptoConfig();
   const shareToken = generateOpaqueToken();
   const tokenHash = hashOpaqueToken(shareToken, cryptoCfg.hmacKeyHex);
-  const expiresAt = new Date(Date.now() + input.expiresInHours * 3600_000).toISOString();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + input.expiresInHours * 3600_000);
+  const id = randomUUID();
 
-  const { data, error } = await args.supabase
-    .from("share_links")
-    .insert({
-      device_id: input.deviceId,
-      created_by: args.actorId,
-      token_hash: tokenHash,
-      scope: input.scope,
-      expires_at: expiresAt
-    })
-    .select("id, expires_at, scope")
-    .single();
+  await args.db.collection("share_links").insertOne({
+    _id: id as unknown as never,
+    id,
+    deviceId: input.deviceId,
+    createdBy: args.actorId,
+    tokenHash,
+    scope: input.scope,
+    expiresAt,
+    revokedAt: null,
+    createdAt: now
+  });
 
-  if (error || !data) {
-    throw new AppError(ERROR_CODES.FORBIDDEN, "Only the current device owner can create share links.", 403);
-  }
-
-  await args.admin.rpc("write_audit_log", {
-    p_actor_id: args.actorId,
-    p_actor_role: args.actorRole,
-    p_action: "share_link.created",
-    p_target_type: "share_link",
-    p_target_id: data.id as string,
-    p_request_id: args.requestId,
-    p_metadata: { device_id: input.deviceId, scope: input.scope }
+  await writeAuditLog(args.db, {
+    actorId: args.actorId,
+    actorRole: args.actorRole,
+    action: "share_link.created",
+    targetType: "share_link",
+    targetId: id,
+    requestId: args.requestId,
+    metadata: { device_id: input.deviceId, scope: input.scope }
   });
 
   return {
-    id: data.id as string,
+    id,
     shareToken,
-    expiresAt: data.expires_at as string,
-    scope: data.scope as string[]
+    expiresAt: expiresAt.toISOString(),
+    scope: input.scope
   };
 }
 
-export async function resolveShareLinkViaSupabase(args: {
-  admin: SupabaseClient;
+export async function resolveShareLinkInMongo(args: {
+  db: Db;
   rawToken: string;
 }) {
   const cryptoCfg = requireCryptoConfig();
   const tokenHash = hashOpaqueToken(args.rawToken, cryptoCfg.hmacKeyHex);
+  const now = new Date();
 
-  const { data, error } = await args.admin.rpc("resolve_share_link_tx", {
-    p_token_hash: tokenHash
-  });
+  const link = await args.db
+    .collection<{
+      deviceId: string;
+      scope: string[];
+      expiresAt: Date;
+    }>("share_links")
+    .findOne({ tokenHash, revokedAt: null, expiresAt: { $gt: now } });
 
-  if (error || !data) {
+  if (!link) {
     throw new AppError(
       ERROR_CODES.NOT_FOUND_OR_DENIED,
       "Share link is invalid, expired, or revoked.",
@@ -201,31 +401,76 @@ export async function resolveShareLinkViaSupabase(args: {
     );
   }
 
-  const raw = data as {
-    fixspinId: string;
-    category: string;
-    brand: string;
-    model: string;
-    modelNumber: string | null;
-    status: string;
-    verificationState: string;
-    scope: string[];
-    expiresAt: string;
-    identifiers: Array<{ identifierType: string; last4: string }>;
-    repairs: Array<{
-      summary: string;
-      workPerformed: string;
-      totalAmountPaise: number;
-      currency: string;
-      finalizedAt: string;
-    }>;
-  };
+  const device = await args.db
+    .collection<{
+      id: string;
+      fixspinId: string;
+      category: string;
+      brand: string;
+      model: string;
+      modelNumber: string | null;
+      status: string;
+      verificationState: string;
+    }>("devices")
+    .findOne({ id: link.deviceId });
+
+  if (!device) {
+    throw new AppError(
+      ERROR_CODES.NOT_FOUND_OR_DENIED,
+      "Share link is invalid, expired, or revoked.",
+      404
+    );
+  }
+
+  const idRows = await args.db
+    .collection<{ identifierType: string; last4: string }>("device_identifiers")
+    .find({ deviceId: device.id }, { projection: { identifierType: 1, last4: 1 } })
+    .toArray();
+
+  let repairs: Array<{
+    summary: string;
+    workPerformed: string;
+    totalAmountPaise: number;
+    currency: string;
+    finalizedAt: string;
+  }> = [];
+
+  if (link.scope.includes("view_repairs")) {
+    const recRows = await args.db
+      .collection<{
+        summary: string;
+        workPerformed: string;
+        totalAmountPaise: number;
+        currency: string;
+        finalizedAt: Date;
+      }>("repair_records")
+      .find({ deviceId: device.id })
+      .sort({ finalizedAt: -1 })
+      .toArray();
+
+    repairs = recRows.map((r) => ({
+      summary: r.summary,
+      workPerformed: r.workPerformed,
+      totalAmountPaise: r.totalAmountPaise,
+      currency: r.currency,
+      finalizedAt: r.finalizedAt.toISOString()
+    }));
+  }
 
   return {
-    ...raw,
-    identifiers: (raw.identifiers ?? []).map((i) => ({
+    fixspinId: device.fixspinId,
+    category: device.category,
+    brand: device.brand,
+    model: device.model,
+    modelNumber: device.modelNumber ?? null,
+    status: device.status,
+    verificationState: device.verificationState,
+    scope: link.scope,
+    expiresAt: link.expiresAt.toISOString(),
+    identifiers: idRows.map((i) => ({
       identifierType: i.identifierType,
       maskedValue: maskIdentifierLast4(i.last4)
-    }))
+    })),
+    repairs
   };
 }

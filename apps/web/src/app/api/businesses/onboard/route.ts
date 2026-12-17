@@ -1,34 +1,32 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { AppError, ERROR_CODES } from "@fixspin/shared";
 import { getPublicConfig } from "@/lib/env";
 import { getRequestId, requireAuthenticatedActor, toErrorResponse } from "@/lib/request-context";
+import { onboardShopAccount } from "@/lib/services/business-service";
+
+const OnboardSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  city: z.string().trim().max(120).optional()
+});
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
   try {
-    const { actor, supabase } = await requireAuthenticatedActor();
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    const metadata = userData.user?.user_metadata;
-    if (userError || !metadata || metadata.account_type !== "shop_owner") {
-      throw new AppError(ERROR_CODES.FORBIDDEN, "Shop owner onboarding is not available.", 403);
-    }
-
-    const name = typeof metadata.pending_shop_name === "string" ? metadata.pending_shop_name.trim() : "";
-    const city = typeof metadata.pending_shop_city === "string" ? metadata.pending_shop_city.trim() : "";
-    if (name.length < 2 || name.length > 120 || city.length > 120) {
+    const { actor, db } = await requireAuthenticatedActor(req);
+    const parsed = OnboardSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, "Shop details are invalid.", 400);
     }
 
-    const { data: businessId, error } = await supabase.rpc("onboard_shop_account_tx", {
-      p_actor_id: actor.id,
-      p_name: name,
-      p_city: city || null,
-      p_region_code: getPublicConfig().region,
-      p_request_id: requestId
+    const businessId = await onboardShopAccount({
+      db,
+      actorId: actor.id,
+      name: parsed.data.name,
+      city: parsed.data.city ?? null,
+      regionCode: getPublicConfig().region,
+      requestId
     });
-    if (error || !businessId) {
-      throw new AppError(ERROR_CODES.CONFLICT, "Unable to complete shop account setup.", 409);
-    }
 
     return NextResponse.json(
       { businessId },

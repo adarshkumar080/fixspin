@@ -2,7 +2,9 @@ import Link from "next/link";
 import { Alert, Badge, Card } from "@/components/ui/primitives";
 import { RazorpayPlanCheckout } from "@/components/razorpay-plan-checkout";
 import { getPublicConfig, getServerSecrets } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
+
+export const dynamic = "force-dynamic";
 
 const PLANS = [
   {
@@ -26,38 +28,29 @@ const PLANS = [
 ] as const;
 
 export default async function PricingPage() {
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+  const { actor, db } = await getOptionalAuthenticatedActor();
   let businesses: Array<{ id: string; name: string }> = [];
   let businessesLoadFailed = false;
-  if (user && supabase) {
-    const { data: memberships, error: membershipError } = await supabase
-      .from("business_members")
-      .select("business_id")
-      .eq("user_id", user.id)
-      .eq("member_role", "shop_admin")
-      .eq("status", "active");
-    if (membershipError) {
-      console.error("[FixSpin] Unable to load billing shop memberships.");
-      businessesLoadFailed = true;
-    } else if (memberships?.length) {
-      const { data: rows, error: businessError } = await supabase
-        .from("businesses")
-        .select("id, name")
-        .in(
-          "id",
-          memberships.map((membership) => membership.business_id)
-        );
-      if (businessError) {
-        console.error("[FixSpin] Unable to load billing shop names.");
-        businessesLoadFailed = true;
-      } else {
-        businesses = rows ?? [];
+
+  if (actor && db) {
+    try {
+      const memberships = await db
+        .collection<{ businessId: string }>("business_members")
+        .find({ userId: actor.id, memberRole: "shop_admin", status: "active" })
+        .toArray();
+
+      if (memberships.length > 0) {
+        const rows = await db
+          .collection<{ id: string; name: string }>("businesses")
+          .find({ id: { $in: memberships.map((m) => m.businessId) } })
+          .toArray();
+        businesses = rows.map((r) => ({ id: r.id, name: r.name }));
       }
+    } catch {
+      businessesLoadFailed = true;
     }
   }
+
   const cfg = getPublicConfig();
   const secrets = getServerSecrets();
   const paymentConfigured = Boolean(
@@ -99,7 +92,7 @@ export default async function PricingPage() {
             <div className="space-y-3">
               {plan.code === "customer_free" ? (
                 <Badge tone="success">Free plan</Badge>
-              ) : !user ? (
+              ) : !actor ? (
                 <Link
                   href="/login"
                   className="inline-flex w-full items-center justify-center rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"

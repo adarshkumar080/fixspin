@@ -1,28 +1,15 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   RegisterDeviceInputSchema,
   CreateRepairJobInputSchema,
   CustomerApprovalInputSchema,
   type RegisterDeviceInput
 } from "@fixspin/shared";
-import { getMobileConfig } from "./config";
-
-let cachedSupabase: SupabaseClient | null = null;
-
-export function getMobileSupabase(): SupabaseClient | null {
-  const cfg = getMobileConfig();
-  if (!cfg.configured || !cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
-  if (!cachedSupabase) {
-    cachedSupabase = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
-  }
-  return cachedSupabase;
-}
 
 export async function apiRequest<T>(args: {
   baseUrl: string;
   path: string;
   method?: "GET" | "POST" | "PATCH";
-  accessToken: string;
+  accessToken?: string;
   body?: unknown;
   idempotencyKey?: string;
 }): Promise<T> {
@@ -30,7 +17,7 @@ export async function apiRequest<T>(args: {
     method: args.method ?? "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${args.accessToken}`,
+      ...(args.accessToken ? { Authorization: `Bearer ${args.accessToken}` } : {}),
       ...(args.idempotencyKey ? { "Idempotency-Key": args.idempotencyKey } : {})
     },
     ...(args.body !== undefined ? { body: JSON.stringify(args.body) } : {})

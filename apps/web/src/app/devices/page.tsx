@@ -9,11 +9,13 @@ import {
   type DeviceStatus,
   type VerificationState
 } from "@fixspin/shared";
-import { getPublicConfig } from "@/lib/env";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getPublicConfig, isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { listMyDevices } from "@/lib/services/device-service";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { Badge, Card } from "@/components/ui/primitives";
+
+export const dynamic = "force-dynamic";
 
 export default async function DevicesPage({
   searchParams
@@ -21,7 +23,7 @@ export default async function DevicesPage({
   searchParams: Promise<{ cursor?: string }>;
 }) {
   const cfg = getPublicConfig();
-  if (!cfg.configured) {
+  if (!isMongoConfigured()) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold text-slate-900">My Devices</h1>
@@ -30,19 +32,15 @@ export default async function DevicesPage({
     );
   }
 
-  const supabase = await getSupabaseServerClient();
-  const {
-    data: { user }
-  } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
-
-  if (!user) {
+  const { actor, db } = await getOptionalAuthenticatedActor();
+  if (!actor || !db) {
     redirect("/login");
   }
 
   const { cursor } = await searchParams;
   const { items, nextCursor } = await listMyDevices({
-    supabase: supabase!,
-    actorId: user.id,
+    db,
+    actorId: actor.id,
     cursor: cursor ?? null,
     limit: 20
   });

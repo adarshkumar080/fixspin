@@ -4,12 +4,29 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicConfig } from "@/lib/env";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
-import { TurnstileWidget } from "@/components/turnstile-widget";
+import {
+  HumanCheckCaptcha,
+  verifyHumanCaptcha,
+  type HumanCaptchaState
+} from "@/components/human-check-captcha";
 import { Alert, Button, Card, Input, Label } from "@/components/ui/primitives";
 
 type AccountType = "person" | "shop";
+
+function mapSignupError(err: { message?: string } | null): string {
+  const msg = err?.message ?? "";
+  if (/already registered|already been registered|user already exists/i.test(msg)) {
+    return "An account with this email already exists. Try signing in instead.";
+  }
+  if (/failed to fetch|networkerror|fetch failed/i.test(msg)) {
+    return "Cannot reach the Supabase Auth server. Start local Supabase (npx supabase start) or verify NEXT_PUBLIC_SUPABASE_URL.";
+  }
+  if (/captcha/i.test(msg)) {
+    return "Supabase Auth CAPTCHA verification rejected the request. Ensure [auth.captcha] is disabled in supabase/config.toml for local/hackathon mode.";
+  }
+  return msg || "We couldn't create your account. Check your details and try again.";
+}
 
 export default function SignupPage() {
   const router = useRouter();
@@ -19,17 +36,21 @@ export default function SignupPage() {
   const [shopCity, setShopCity] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [captchaToken, setCaptchaToken] = React.useState<string | null>(null);
+  const [captchaState, setCaptchaState] = React.useState<HumanCaptchaState>({
+    challengeToken: "",
+    answer: ""
+  });
   const [captchaResetKey, setCaptchaResetKey] = React.useState(0);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
   const supabase = getSupabaseBrowserClient();
-  const cfg = getPublicConfig();
 
   React.useEffect(() => {
-    setAccountType(new URLSearchParams(window.location.search).get("type") === "shop" ? "shop" : "person");
+    setAccountType(
+      new URLSearchParams(window.location.search).get("type") === "shop" ? "shop" : "person"
+    );
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -37,18 +58,20 @@ export default function SignupPage() {
     if (!supabase) return;
     setError(null);
     setMessage(null);
-    if (!cfg.turnstileSiteKey || !captchaToken) {
-      setError("Complete the CAPTCHA verification before creating your account.");
-      return;
-    }
-
     setLoading(true);
+
     try {
+      const captchaCheck = await verifyHumanCaptcha(captchaState);
+      if (!captchaCheck.ok) {
+        setError(captchaCheck.message ?? "Verification failed.");
+        setCaptchaResetKey((v) => v + 1);
+        return;
+      }
+
       const { data, error: signUpErr } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
-          captchaToken,
           data: {
             display_name: displayName.trim(),
             account_type: accountType === "shop" ? "shop_owner" : "person",
@@ -58,10 +81,10 @@ export default function SignupPage() {
           }
         }
       });
-      setCaptchaToken(null);
       setCaptchaResetKey((value) => value + 1);
+
       if (signUpErr) {
-        setError("We couldn't create your account. Check your details and try again.");
+        setError(mapSignupError(signUpErr));
         return;
       }
 
@@ -69,7 +92,9 @@ export default function SignupPage() {
         if (accountType === "shop") {
           const response = await fetch("/api/businesses/onboard", { method: "POST" });
           if (!response.ok) {
-            setError("Your account is ready, but shop setup could not finish. Sign in using Shop to retry.");
+            setError(
+              "Your account is ready, but shop setup could not finish. Sign in using Shop to retry."
+            );
             return;
           }
           router.push("/shop");
@@ -84,6 +109,11 @@ export default function SignupPage() {
             : "Account created. Check your email for a confirmation link before signing in."
         );
       }
+    } catch {
+      setError(
+        "Cannot reach the authentication server. Ensure local Supabase or hosted Supabase is running."
+      );
+      setCaptchaResetKey((v) => v + 1);
     } finally {
       setLoading(false);
     }
@@ -205,9 +235,9 @@ export default function SignupPage() {
               />
             </div>
 
-            <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} />
+            <HumanCheckCaptcha resetKey={captchaResetKey} onChange={setCaptchaState} />
 
-            <Button type="submit" disabled={loading || !cfg.turnstileSiteKey} className="w-full">
+            <Button type="submit" disabled={loading} className="w-full">
               {loading ? "Creating account..." : `Create ${accountType} account`}
             </Button>
           </form>

@@ -24,10 +24,13 @@ additional_redirect_urls = ["http://localhost:3000/auth/callback", "http://127.0
 jwt_expiry = 3600
 enable_signup = true
 
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
 [auth.captcha]
-enabled = true
-provider = "turnstile"
-secret = "1x0000000000000000000000000000000AA"
+enabled = false
 
 [storage]
 enabled = true

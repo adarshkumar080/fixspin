@@ -4,9 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicConfig } from "@/lib/env";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
-import { TurnstileWidget } from "@/components/turnstile-widget";
+import {
+  HumanCheckCaptcha,
+  verifyHumanCaptcha,
+  type HumanCaptchaState
+} from "@/components/human-check-captcha";
 import { Alert, Button, Card, Input, Label } from "@/components/ui/primitives";
 
 type LoginMode = "person" | "shop";
@@ -16,14 +19,16 @@ export default function LoginPage() {
   const [mode, setMode] = React.useState<LoginMode>("person");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [captchaToken, setCaptchaToken] = React.useState<string | null>(null);
+  const [captchaState, setCaptchaState] = React.useState<HumanCaptchaState>({
+    challengeToken: "",
+    answer: ""
+  });
   const [captchaResetKey, setCaptchaResetKey] = React.useState(0);
   const [nextPath, setNextPath] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
   const supabase = getSupabaseBrowserClient();
-  const cfg = getPublicConfig();
 
   React.useEffect(() => {
     const candidate = new URLSearchParams(window.location.search).get("next");
@@ -36,22 +41,29 @@ export default function LoginPage() {
     e.preventDefault();
     if (!supabase) return;
     setError(null);
-    if (!cfg.turnstileSiteKey || !captchaToken) {
-      setError("Complete the CAPTCHA verification before signing in.");
-      return;
-    }
-
     setLoading(true);
     try {
+      const captchaCheck = await verifyHumanCaptcha(captchaState);
+      if (!captchaCheck.ok) {
+        setError(captchaCheck.message ?? "Verification failed.");
+        setCaptchaResetKey((v) => v + 1);
+        return;
+      }
+
       const { data, error: signInErr } = await supabase.auth.signInWithPassword({
         email: email.trim(),
-        password,
-        options: { captchaToken }
+        password
       });
-      setCaptchaToken(null);
       setCaptchaResetKey((value) => value + 1);
+
       if (signInErr || !data.user) {
-        setError("Invalid email or password, or CAPTCHA verification failed.");
+        if (signInErr?.message && /failed to fetch/i.test(signInErr.message)) {
+          setError(
+            "Cannot reach Supabase Auth server. Start local Supabase (npx supabase start) or verify NEXT_PUBLIC_SUPABASE_URL."
+          );
+        } else {
+          setError(signInErr?.message || "Invalid email or password.");
+        }
         return;
       }
 
@@ -83,6 +95,9 @@ export default function LoginPage() {
         router.push(nextPath ?? "/dashboard");
       }
       router.refresh();
+    } catch {
+      setError("Cannot reach the authentication server. Please try again.");
+      setCaptchaResetKey((v) => v + 1);
     } finally {
       setLoading(false);
     }
@@ -98,12 +113,11 @@ export default function LoginPage() {
           Your devices, repairs, and shop in one place.
         </h1>
         <p className="text-slate-600">
-          Sign in securely from wherever you are. FixSpin uses your email and password with
-          CAPTCHA protection.
+          Sign in securely with your email, password, and a quick lightweight verification check.
         </p>
         <div className="flex flex-wrap gap-2 text-sm text-slate-600">
           <span className="rounded-full bg-teal-50 px-3 py-1">Secure sign-in</span>
-          <span className="rounded-full bg-teal-50 px-3 py-1">Global access</span>
+          <span className="rounded-full bg-teal-50 px-3 py-1">Fast on all devices</span>
         </div>
       </section>
 
@@ -169,9 +183,9 @@ export default function LoginPage() {
                 />
               </div>
 
-              <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} />
+              <HumanCheckCaptcha resetKey={captchaResetKey} onChange={setCaptchaState} />
 
-              <Button type="submit" disabled={loading || !cfg.turnstileSiteKey} className="w-full">
+              <Button type="submit" disabled={loading} className="w-full">
                 {loading ? "Signing in..." : `Continue as ${mode === "person" ? "Person" : "Shop"}`}
               </Button>
             </form>

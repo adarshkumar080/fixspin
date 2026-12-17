@@ -2,23 +2,28 @@
 
 import * as React from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getPublicConfig } from "@/lib/env";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
-import { TurnstileWidget } from "@/components/turnstile-widget";
+import {
+  HumanCheckCaptcha,
+  verifyHumanCaptcha,
+  type HumanCaptchaState
+} from "@/components/human-check-captcha";
 import { Alert, Button, Card, Input, Label } from "@/components/ui/primitives";
 
 export default function ResetPasswordPage() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [hasRecoverySession, setHasRecoverySession] = React.useState(false);
-  const [captchaToken, setCaptchaToken] = React.useState<string | null>(null);
+  const [captchaState, setCaptchaState] = React.useState<HumanCaptchaState>({
+    challengeToken: "",
+    answer: ""
+  });
   const [captchaResetKey, setCaptchaResetKey] = React.useState(0);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
   const supabase = getSupabaseBrowserClient();
-  const cfg = getPublicConfig();
 
   React.useEffect(() => {
     if (!supabase) return;
@@ -36,12 +41,6 @@ export default function ResetPasswordPage() {
     if (!supabase) return;
     setError(null);
     setMessage(null);
-
-    if (!hasRecoverySession && (!cfg.turnstileSiteKey || !captchaToken)) {
-      setError("Complete the CAPTCHA verification before requesting a reset link.");
-      return;
-    }
-
     setLoading(true);
     try {
       if (hasRecoverySession) {
@@ -55,14 +54,21 @@ export default function ResetPasswordPage() {
         setPassword("");
         setMessage("Password updated. You can now sign in with your new password.");
       } else {
+        const captchaCheck = await verifyHumanCaptcha(captchaState);
+        if (!captchaCheck.ok) {
+          setError(captchaCheck.message ?? "Verification failed.");
+          setCaptchaResetKey((v) => v + 1);
+          return;
+        }
+
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          ...(captchaToken ? { captchaToken } : {}),
           redirectTo: `${window.location.origin}/reset-password`
         });
-        setCaptchaToken(null);
         setCaptchaResetKey((value) => value + 1);
         if (resetError) {
-          setError("We couldn't send a reset link. Check your email and try again.");
+          setError(
+            resetError.message || "We couldn't send a reset link. Check your email and try again."
+          );
           return;
         }
         setMessage("If an account exists for that email, a password reset link is on its way.");
@@ -117,14 +123,10 @@ export default function ResetPasswordPage() {
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
-                <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} />
+                <HumanCheckCaptcha resetKey={captchaResetKey} onChange={setCaptchaState} />
               </>
             )}
-            <Button
-              type="submit"
-              disabled={loading || (!hasRecoverySession && !cfg.turnstileSiteKey)}
-              className="w-full"
-            >
+            <Button type="submit" disabled={loading} className="w-full">
               {loading
                 ? "Please wait..."
                 : hasRecoverySession

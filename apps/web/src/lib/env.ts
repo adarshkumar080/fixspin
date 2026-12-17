@@ -8,7 +8,6 @@ export interface PublicConfig {
   currency: string;
   locale: string;
   timeZone: string;
-  turnstileSiteKey: string | null;
   razorpayKeyId: string | null;
   configured: boolean;
 }
@@ -16,7 +15,6 @@ export interface PublicConfig {
 export function getPublicConfig(): PublicConfig {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || null;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || null;
-  const turnstileSiteKeyValue = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null;
   const razorpayKeyIdValue = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim() || null;
   const configured =
     Boolean(supabaseUrl && supabaseAnonKey) &&
@@ -31,10 +29,6 @@ export function getPublicConfig(): PublicConfig {
     currency: (process.env.FIXSPIN_CURRENCY?.trim() || "INR").toUpperCase(),
     locale: process.env.FIXSPIN_LOCALE?.trim() || "en-IN",
     timeZone: process.env.FIXSPIN_TIMEZONE?.trim() || "Asia/Kolkata",
-    turnstileSiteKey:
-      turnstileSiteKeyValue && !turnstileSiteKeyValue.includes("your-")
-        ? turnstileSiteKeyValue
-        : null,
     razorpayKeyId:
       razorpayKeyIdValue && !razorpayKeyIdValue.includes("your-") ? razorpayKeyIdValue : null,
     configured

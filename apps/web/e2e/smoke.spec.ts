@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("FixSpin Web Smoke & Unconfigured Setup States", () => {
+test.describe("FixSpin Web Smoke & Auth Flows", () => {
   test("home page shows honest positioning disclaimer and navigation links", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
@@ -21,9 +21,7 @@ test.describe("FixSpin Web Smoke & Unconfigured Setup States", () => {
     expect(body.currency).toBe("INR");
   });
 
-  test("protected & auth pages render cleanly without crashing when Supabase is unconfigured", async ({
-    page
-  }) => {
+  test("protected & auth pages render cleanly without crashing", async ({ page }) => {
     for (const route of [
       "/login",
       "/signup",
@@ -45,15 +43,24 @@ test.describe("FixSpin Web Smoke & Unconfigured Setup States", () => {
     }
   });
 
-  test("login and signup offer person and shop account flows", async ({ page }) => {
+  test("login and signup offer person and shop account flows with lightweight human check", async ({
+    page
+  }) => {
+    const healthRes = await page.request.get("/api/health");
+    const health = (await healthRes.json()) as { configured: boolean };
+
     await page.goto("/login");
-    await expect(page.getByRole("button", { name: /Person/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Shop/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Person/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Shop/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "Forgot password?" })).toBeVisible();
 
     await page.goto("/signup?type=shop");
     await expect(page.getByRole("heading", { name: "Create your FixSpin account" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Shop/ })).toBeVisible();
-    await expect(page.getByText(/Setup required/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Shop/ })).toBeVisible();
+    if (health.configured) {
+      await expect(page.getByLabel(/Human check:/)).toBeVisible();
+    } else {
+      await expect(page.getByText(/Setup required/)).toBeVisible();
+    }
   });
 });

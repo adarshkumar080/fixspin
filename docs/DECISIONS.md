@@ -14,6 +14,7 @@ Format: `Decision | Reason | Date`
 - **Defer `ownership_transfers`, `share_links`, and `subscriptions` table creation to Phase 4 / Phase 6** | Follows §8 phased delivery; tables are fully specified in `docs/DATA_MODEL.md` now and migrated cleanly in Phase 4 (`202612060005`) and Phase 6 (`202612060006`). | 2026-12-06
 - **DB-backed `rate_limits` RPC sits between Upstash Redis and local-dev memory fallback** | Provides multi-instance rate limiting against Supabase Postgres even when Upstash Redis is not configured. | 2026-12-06
 - **Repair certificate uses print-ready HTML/CSS (`window.print()`) with masked identifiers** | Avoids unconfigured external PDF binary/service dependencies while surfacing honest `"Payment setup required"` gating on `/pricing`. | 2026-12-06
+- **Replace Cloudflare Turnstile widget with lightweight HMAC-signed Human Check CAPTCHA (`/api/captcha`) and disable Supabase server-side Turnstile (`[auth.captcha] enabled = false`)** | Eliminates Turnstile test-key banners, third-party script lag on low-end devices, and local/hackathon signup failures while keeping single-use HMAC-signed anti-bot protection and rate limiting. | 2026-12-17
 
 ---
 

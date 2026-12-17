@@ -6,72 +6,75 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
-import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { MESSAGES_EN } from "@fixspin/shared";
 import { getMobileConfig } from "../lib/config";
 import { getMobileSupabase } from "../lib/api-client";
 
 type LoginMode = "person" | "shop";
 
-function createTurnstileHtml(siteKey: string): string {
-  return `<!doctype html>
-<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="margin:0;padding:4px;font-family:system-ui">
-<div id="captcha"></div>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-<script>
-  const siteKey = ${JSON.stringify(siteKey)};
-  function renderCaptcha() {
-    if (!window.turnstile) { setTimeout(renderCaptcha, 200); return; }
-    window.turnstile.render("#captcha", {
-      sitekey: siteKey,
-      callback: token => window.ReactNativeWebView.postMessage(JSON.stringify({token})),
-      "expired-callback": () => window.ReactNativeWebView.postMessage(JSON.stringify({token: null})),
-      "error-callback": () => window.ReactNativeWebView.postMessage(JSON.stringify({token: null}))
-    });
-  }
-  renderCaptcha();
-</script>
-</body></html>`;
-}
-
 export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => void }) {
   const cfg = getMobileConfig();
   const [mode, setMode] = React.useState<LoginMode>("person");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [captchaToken, setCaptchaToken] = React.useState<string | null>(null);
-  const [captchaResetKey, setCaptchaResetKey] = React.useState(0);
+  const [question, setQuestion] = React.useState("Loading...");
+  const [challengeToken, setChallengeToken] = React.useState("");
+  const [captchaAnswer, setCaptchaAnswer] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
-  function handleCaptchaMessage(event: WebViewMessageEvent) {
+  const loadCaptcha = React.useCallback(async () => {
+    setCaptchaAnswer("");
     try {
-      const message = JSON.parse(event.nativeEvent.data) as { token?: unknown };
-      setCaptchaToken(typeof message.token === "string" ? message.token : null);
+      const res = await fetch(`${cfg.apiBaseUrl.replace(/\/$/, "")}/api/captcha`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { question: string; challengeToken: string };
+      setQuestion(data.question);
+      setChallengeToken(data.challengeToken);
     } catch {
-      setCaptchaToken(null);
+      setQuestion("Tap refresh");
     }
-  }
+  }, [cfg.apiBaseUrl]);
+
+  React.useEffect(() => {
+    if (cfg.configured) {
+      void loadCaptcha();
+    }
+  }, [cfg.configured, loadCaptcha]);
 
   async function handleLogin() {
     const supabase = getMobileSupabase();
     if (!supabase) return;
     setError(null);
-    if (!cfg.turnstileSiteKey || !captchaToken) {
-      setError("Complete the CAPTCHA verification before signing in.");
+    if (!challengeToken || !captchaAnswer.trim()) {
+      setError("Please solve the quick human check before signing in.");
       return;
     }
+
     setBusy(true);
     try {
+      const verifyRes = await fetch(`${cfg.apiBaseUrl.replace(/\/$/, "")}/api/captcha`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challengeToken, answer: captchaAnswer.trim() })
+      });
+      if (!verifyRes.ok) {
+        const body = (await verifyRes.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        setError(body.error?.message ?? "Incorrect verification answer.");
+        void loadCaptcha();
+        return;
+      }
+
       const { data, error: err } = await supabase.auth.signInWithPassword({
         email: email.trim(),
-        password,
-        options: { captchaToken }
+        password
       });
-      setCaptchaToken(null);
+      void loadCaptcha();
+
       if (err || !data.session?.access_token || !data.user) {
-        setError("Invalid email or password, or CAPTCHA verification failed.");
+        setError(err?.message || "Invalid email or password.");
         return;
       }
 
@@ -92,7 +95,6 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => voi
       onSignedIn(data.session.access_token);
     } finally {
       setBusy(false);
-      setCaptchaResetKey((value) => value + 1);
     }
   }
 
@@ -105,8 +107,8 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => voi
         <View style={styles.warningBox}>
           <Text style={styles.warningTitle}>Setup required</Text>
           <Text style={styles.warningText}>
-            Set EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY,
-            EXPO_PUBLIC_API_URL, and EXPO_PUBLIC_TURNSTILE_SITE_KEY to sign in from mobile.
+            Set EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, and EXPO_PUBLIC_API_URL
+            to sign in from mobile.
           </Text>
         </View>
       ) : (
@@ -147,29 +149,26 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: (token: string) => voi
             onChangeText={setPassword}
             accessibilityLabel="Password"
           />
-          {cfg.turnstileSiteKey ? (
-            <WebView
-              key={captchaResetKey}
-              source={{ html: createTurnstileHtml(cfg.turnstileSiteKey), baseUrl: cfg.appUrl }}
-              originWhitelist={["*"]}
-              onShouldStartLoadWithRequest={(request) =>
-                request.url === "about:blank" ||
-                request.url.startsWith("https://challenges.cloudflare.com/")
-              }
-              onMessage={handleCaptchaMessage}
-              javaScriptEnabled
-              domStorageEnabled
-              scrollEnabled={false}
-              style={styles.captcha}
-              accessibilityLabel="CAPTCHA verification"
+          <View style={styles.captchaBox}>
+            <View style={styles.captchaHeader}>
+              <Text style={styles.label}>Human check: {question}</Text>
+              <TouchableOpacity onPress={() => void loadCaptcha()}>
+                <Text style={styles.refreshText}>Refresh</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.input}
+              keyboardType="number-pad"
+              placeholder="Answer"
+              value={captchaAnswer}
+              onChangeText={setCaptchaAnswer}
+              accessibilityLabel="Human check answer"
             />
-          ) : (
-            <Text style={styles.warningText}>Turnstile CAPTCHA is not configured.</Text>
-          )}
+          </View>
           <TouchableOpacity
             style={styles.button}
             onPress={handleLogin}
-            disabled={busy || !cfg.turnstileSiteKey}
+            disabled={busy}
             accessibilityRole="button"
           >
             <Text style={styles.buttonText}>{busy ? "Signing in..." : "Sign in"}</Text>
@@ -215,7 +214,20 @@ const styles = StyleSheet.create({
     padding: 10,
     backgroundColor: "#ffffff"
   },
-  captcha: { height: 72, backgroundColor: "transparent" },
+  captchaBox: {
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    backgroundColor: "#f8fafc",
+    borderRadius: 8,
+    padding: 10,
+    gap: 6
+  },
+  captchaHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center"
+  },
+  refreshText: { color: "#0f766e", fontSize: 12, fontWeight: "600" },
   button: {
     backgroundColor: "#0f766e",
     padding: 12,

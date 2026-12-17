@@ -1,13 +1,21 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { MESSAGES_EN } from "@fixspin/shared";
 import { isMongoConfigured } from "@/lib/env";
+import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { Card } from "@/components/ui/primitives";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage() {
   const configured = isMongoConfigured();
+  if (configured) {
+    const { actor } = await getOptionalAuthenticatedActor();
+    if (actor) {
+      redirect("/dashboard");
+    }
+  }
 
   return (
     <div className="space-y-8">

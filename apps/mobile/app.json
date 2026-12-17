@@ -1,18 +1,22 @@
 {
   "expo": {
     "name": "FixSpin",
-    "slug": "fixspin-mobile",
+    "slug": "fixspin",
     "version": "0.1.0",
     "orientation": "portrait",
+    "scheme": "fixspin",
     "userInterfaceStyle": "light",
     "platforms": ["ios", "android"],
-    "plugins": [
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow FixSpin to scan device QR codes and serial/IMEI barcodes."
-        }
-      ]
-    ]
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.fixspin.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "FixSpin uses your camera only to scan FixSpin IDs and serial/IMEI barcodes."
+      }
+    },
+    "android": {
+      "package": "com.fixspin.app",
+      "permissions": ["android.permission.CAMERA"]
+    }
   }
 }

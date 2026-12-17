@@ -1,9 +1,11 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isMongoConfigured } from "@/lib/env";
 import { getOptionalAuthenticatedActor } from "@/lib/request-context";
 import { getActiveUserBusinessIds } from "@/lib/db/permissions";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
 import { ShopPortalClient } from "@/components/shop-portal-client";
+import { Card } from "@/components/ui/primitives";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,35 @@ export default async function ShopPortalPage() {
 
   const now = new Date();
   const activeBusinessIds = await getActiveUserBusinessIds(db, actor.id);
+
+  const isShopCapable =
+    actor.role === "technician" ||
+    actor.role === "shop_admin" ||
+    actor.role === "platform_admin" ||
+    activeBusinessIds.length > 0;
+
+  if (!isShopCapable) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold text-slate-900">Technician &amp; Shop Portal</h1>
+        <Card className="space-y-3">
+          <p className="text-sm font-medium text-slate-900">
+            This portal is only available for repair shop and technician accounts.
+          </p>
+          <p className="text-sm text-slate-600">
+            You are signed in with a personal account. Visit My Devices to manage your registered
+            devices and repair history.
+          </p>
+          <Link
+            href="/dashboard"
+            className="inline-block rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            Go to My Devices
+          </Link>
+        </Card>
+      </div>
+    );
+  }
 
   const grantOr: Array<Record<string, unknown>> = [
     { granteeType: "user", granteeId: actor.id }

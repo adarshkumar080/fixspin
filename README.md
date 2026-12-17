@@ -35,7 +35,15 @@ FixSpin is an independent digital device-identity and repair-passport platform s
    ```bash
    pnpm dev
    ```
-   Open [http://localhost:3000](http://localhost:3000).
+   Open [http://localhost:3000](http://localhost:3000) (installable on Android/iOS via browser "Add to Home Screen").
+
+### Mobile App (Expo / React Native)
+1. Start the FixSpin API server (`pnpm dev` or `pnpm --filter @fixspin/web start`).
+2. Start Expo:
+   ```bash
+   pnpm --filter @fixspin/mobile start
+   ```
+3. Scan the Expo QR code on your Android/iOS phone with **Expo Go**, tap the **Server URL** option on the sign-in screen, and enter your machine's LAN URL (for example `http://192.168.1.10:3000`).
 
 ---
 

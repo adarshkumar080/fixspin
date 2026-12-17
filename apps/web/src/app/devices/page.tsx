@@ -69,12 +69,20 @@ export default async function DevicesPage({
             Register a smartphone, laptop, or other device to issue a FixSpin ID and start a repair
             passport.
           </p>
-          <Link
-            href="/devices/new"
-            className="mt-4 inline-block rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
-          >
-            Register your first device
-          </Link>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              href="/scan"
+              className="inline-block rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+            >
+              Scan QR Code
+            </Link>
+            <Link
+              href="/devices/new"
+              className="inline-block rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+            >
+              Register Manually
+            </Link>
+          </div>
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">

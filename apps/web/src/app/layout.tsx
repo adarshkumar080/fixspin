@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { MESSAGES_EN } from "@fixspin/shared";
 import { getOptionalAuthenticatedActor } from "@/lib/request-context";
@@ -9,7 +9,18 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: `${MESSAGES_EN.brandName} — Digital Device Identity & Repair Passport`,
-  description: MESSAGES_EN.tagline
+  description: MESSAGES_EN.tagline,
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: MESSAGES_EN.brandName
+  }
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#0f766e"
 };
 
 export default async function RootLayout({
@@ -32,7 +43,7 @@ export default async function RootLayout({
           userEmail={actor?.email ?? null}
           userRole={actor?.role ?? null}
         />
-        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 pb-24 md:pb-8">
           {children}
         </main>
         <SiteFooter />

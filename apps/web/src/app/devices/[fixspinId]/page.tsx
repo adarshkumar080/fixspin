@@ -344,10 +344,12 @@ export default async function DevicePassportPage({
       {passport.accessMode === "owner" ? (
         <>
           <DeviceAccessPanel deviceId={passport.id} initialGrants={initialGrants} />
-          <DeviceTransferSharePanel
-            deviceId={passport.id}
-            initialShareLinks={initialShareLinks}
-          />
+          <div id="transfer">
+            <DeviceTransferSharePanel
+              deviceId={passport.id}
+              initialShareLinks={initialShareLinks}
+            />
+          </div>
         </>
       ) : passport.accessMode === "grant" ? (
         <Alert tone="info" title="Scoped technician/shop access">

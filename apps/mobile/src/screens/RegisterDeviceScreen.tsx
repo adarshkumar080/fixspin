@@ -6,16 +6,19 @@ import { getMobileConfig } from "../lib/config";
 
 export function RegisterDeviceScreen({
   accessToken,
+  baseUrl,
   prefillIdentifier,
   prefillModelNumber,
   onRegistered
 }: {
   accessToken: string;
+  baseUrl?: string;
   prefillIdentifier?: string;
   prefillModelNumber?: string;
   onRegistered: (fixspinId: string) => void;
 }) {
   const cfg = getMobileConfig();
+  const resolvedBase = baseUrl ?? cfg.apiBaseUrl;
   const [category, setCategory] = React.useState<DeviceCategory>("smartphone");
   const [brand, setBrand] = React.useState("");
   const [model, setModel] = React.useState("");
@@ -44,7 +47,7 @@ export function RegisterDeviceScreen({
     setBusy(true);
     try {
       const res = await apiRequest<{ fixspinId: string }>({
-        baseUrl: cfg.apiBaseUrl,
+        baseUrl: resolvedBase,
         path: "/api/devices",
         method: "POST",
         accessToken,

@@ -15,6 +15,7 @@ export function SignupClient({ dbConfigured }: { dbConfigured: boolean }) {
   const [displayName, setDisplayName] = React.useState("");
   const [shopName, setShopName] = React.useState("");
   const [shopCity, setShopCity] = React.useState("");
+  const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [captchaState, setCaptchaState] = React.useState<HumanCaptchaState>({
@@ -43,6 +44,7 @@ export function SignupClient({ dbConfigured }: { dbConfigured: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           displayName: displayName.trim(),
+          phone: phone.trim(),
           email: email.trim(),
           password,
           accountType,
@@ -159,6 +161,21 @@ export function SignupClient({ dbConfigured }: { dbConfigured: boolean }) {
                 </div>
               </>
             ) : null}
+
+            <div>
+              <Label htmlFor="signup-phone">Mobile number (linked to your devices)</Label>
+              <Input
+                id="signup-phone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="9876543210"
+                required
+                minLength={10}
+                maxLength={20}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </div>
 
             <div>
               <Label htmlFor="signup-email">Email address</Label>

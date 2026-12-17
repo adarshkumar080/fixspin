@@ -83,8 +83,8 @@ export default async function ShopPortalPage() {
   const devs =
     devIds.length > 0
       ? await db
-          .collection<{ id: string; fixspinId: string; brand: string; model: string }>("devices")
-          .find({ id: { $in: devIds } })
+          .collection<{ id: string; category: string; brand: string; model: string }>("devices")
+          .find({ id: { $in: devIds } }, { projection: { fixspinId: 0 } })
           .toArray()
       : [];
   const devMap = new Map(devs.map((d) => [d.id, d]));
@@ -96,7 +96,7 @@ export default async function ShopPortalPage() {
       return {
         grantId: g.id,
         deviceId: g.deviceId,
-        fixspinId: dev.fixspinId,
+        category: dev.category,
         brand: dev.brand,
         model: dev.model,
         scope: g.scope ?? [],

@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@fixspin/shared": "workspace:*",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "lucide-react": "^0.479.0",
     "mongodb": "^7.10.0",
     "next": "^15.3.3",

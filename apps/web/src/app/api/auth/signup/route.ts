@@ -110,11 +110,35 @@ export async function POST(req: Request) {
       const now = new Date();
       const userId = randomUUID();
       const role = input.accountType === "shop" ? "shop_admin" : "customer";
-      const normalizedPhone = input.phone ? normalizePhoneNumber(input.phone) : null;
+      const rawPhone = input.phone?.trim() ?? "";
+      let normalizedPhone: string | null = null;
+      if (rawPhone) {
+        normalizedPhone = normalizePhoneNumber(rawPhone);
+        if (!normalizedPhone) {
+          throw new AppError(
+            ERROR_CODES.VALIDATION_ERROR,
+            "Enter a valid 10-digit mobile number.",
+            400
+          );
+        }
+      }
       const hmacKeyHex = getServerSecrets().hmacKeyHex;
       const phoneHash =
         normalizedPhone && hmacKeyHex ? hashPhoneNumber(normalizedPhone, hmacKeyHex) : null;
       const phoneMasked = normalizedPhone ? maskPhoneNumber(normalizedPhone) : null;
+
+      if (phoneHash) {
+        const phoneTaken = await txDb
+          .collection("users")
+          .findOne({ phoneHash, isAnonymized: { $ne: true } }, opts);
+        if (phoneTaken) {
+          throw new AppError(
+            ERROR_CODES.CONFLICT,
+            "An account with this mobile number already exists. Try signing in instead.",
+            409
+          );
+        }
+      }
 
       await txDb.collection("users").insertOne(
         {

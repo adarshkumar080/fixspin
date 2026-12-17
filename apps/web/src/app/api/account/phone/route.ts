@@ -36,10 +36,36 @@ export async function POST(req: Request) {
     const phoneHash = hashPhoneNumber(normalized, cryptoCfg.hmacKeyHex);
     const phoneMasked = maskPhoneNumber(normalized);
 
+    const taken = await db.collection<{ id: string }>("users").findOne({
+      phoneHash,
+      id: { $ne: actor.id },
+      isAnonymized: { $ne: true }
+    });
+    if (taken) {
+      throw new AppError(
+        ERROR_CODES.CONFLICT,
+        "This mobile number is already linked to another FixSpin account.",
+        409
+      );
+    }
+
+    const now = new Date();
     await db.collection("users").updateOne(
       { id: actor.id },
-      { $set: { phoneHash, phoneMasked, updatedAt: new Date() } }
+      { $set: { phoneHash, phoneMasked, updatedAt: now } }
     );
+
+    // Sync owner phone hash across all currently owned devices
+    const owned = await db
+      .collection<{ deviceId: string }>("device_ownerships")
+      .find({ ownerId: actor.id, endedAt: null })
+      .toArray();
+    if (owned.length > 0) {
+      await db.collection("devices").updateMany(
+        { id: { $in: owned.map((o) => o.deviceId) } },
+        { $set: { ownerPhoneHash: phoneHash, ownerPhoneMasked: phoneMasked, updatedAt: now } }
+      );
+    }
 
     return NextResponse.json(
       { ok: true, phoneMasked },

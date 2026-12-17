@@ -25,8 +25,9 @@ export function LoginScreen({
   const [action, setAction] = React.useState<AuthAction>("login");
   const [mode, setMode] = React.useState<AccountMode>("person");
   const [displayName, setDisplayName] = React.useState("");
+  const [phone, setPhone] = React.useState("");
   const [shopName, setShopName] = React.useState("");
-  const [email, setEmail] = React.useState("");
+  const [identifier, setIdentifier] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [question, setQuestion] = React.useState("Loading...");
   const [challengeToken, setChallengeToken] = React.useState("");
@@ -70,7 +71,7 @@ export function LoginScreen({
           path: "/api/auth/login",
           method: "POST",
           body: {
-            email: email.trim(),
+            identifier: identifier.trim(),
             password,
             mode,
             challengeToken,
@@ -85,7 +86,8 @@ export function LoginScreen({
           method: "POST",
           body: {
             displayName: displayName.trim(),
-            email: email.trim(),
+            phone: phone.trim(),
+            email: identifier.trim(),
             password,
             accountType: mode,
             ...(mode === "shop" ? { shopName: shopName.trim() } : {}),
@@ -156,6 +158,14 @@ export function LoginScreen({
               value={displayName}
               onChangeText={setDisplayName}
             />
+            <Text style={styles.label}>Mobile number</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="phone-pad"
+              placeholder="9876543210"
+              value={phone}
+              onChangeText={setPhone}
+            />
             {mode === "shop" ? (
               <>
                 <Text style={styles.label}>Shop name</Text>
@@ -170,15 +180,18 @@ export function LoginScreen({
           </>
         ) : null}
 
-        <Text style={styles.label}>Email</Text>
+        <Text style={styles.label}>
+          {action === "login" ? "Mobile number or Email" : "Email"}
+        </Text>
         <TextInput
           style={styles.input}
           autoCapitalize="none"
-          autoComplete="email"
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail}
-          accessibilityLabel="Email"
+          autoComplete={action === "login" ? "username" : "email"}
+          keyboardType={action === "login" ? "default" : "email-address"}
+          placeholder={action === "login" ? "9876543210 or you@example.com" : "you@example.com"}
+          value={identifier}
+          onChangeText={setIdentifier}
+          accessibilityLabel={action === "login" ? "Mobile number or Email" : "Email"}
         />
 
         <Text style={styles.label}>Password</Text>

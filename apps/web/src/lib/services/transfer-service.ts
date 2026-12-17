@@ -214,9 +214,25 @@ export async function handleTransferActionInMongo(args: {
         opts
       );
 
-      await txDb
-        .collection("devices")
-        .updateOne({ id: transfer.deviceId }, { $set: { status: "active", updatedAt: now } }, opts);
+      const newOwnerUser = await txDb
+        .collection<{ phoneHash?: string | null; phoneMasked?: string | null }>("users")
+        .findOne(
+          { id: args.actorId },
+          { projection: { phoneHash: 1, phoneMasked: 1 }, ...(opts ?? {}) }
+        );
+
+      await txDb.collection("devices").updateOne(
+        { id: transfer.deviceId },
+        {
+          $set: {
+            status: "active",
+            ownerPhoneHash: newOwnerUser?.phoneHash ?? null,
+            ownerPhoneMasked: newOwnerUser?.phoneMasked ?? null,
+            updatedAt: now
+          }
+        },
+        opts
+      );
 
       await writeAuditLog(
         txDb,

@@ -6,10 +6,11 @@ import {
   getRequestId,
   toErrorResponse
 } from "@/lib/request-context";
-import { isMongoConfigured } from "@/lib/env";
+import { getServerSecrets, isMongoConfigured } from "@/lib/env";
 import { getDb } from "@/lib/db/mongo";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { verifyHumanCaptchaChallenge } from "@/lib/captcha";
+import { hashPhoneNumber, normalizePhoneNumber } from "@/lib/phone";
 import {
   createUserSession,
   setSessionCookie,
@@ -17,13 +18,18 @@ import {
   type UserDoc
 } from "@/lib/auth/session";
 
-const LoginSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address").max(254),
-  password: z.string().min(1, "Password is required").max(128),
-  mode: z.enum(["person", "shop"]).default("person"),
-  challengeToken: z.string().min(1),
-  answer: z.string().min(1)
-});
+const LoginSchema = z
+  .object({
+    identifier: z.string().trim().min(3).max(254).optional(),
+    email: z.string().trim().min(3).max(254).optional(),
+    password: z.string().min(1, "Password is required").max(128),
+    mode: z.enum(["person", "shop"]).default("person"),
+    challengeToken: z.string().min(1),
+    answer: z.string().min(1)
+  })
+  .refine((d) => Boolean(d.identifier || d.email), {
+    message: "Enter your mobile number or email address."
+  });
 
 export async function POST(req: Request) {
   const requestId = getRequestId(req);
@@ -47,7 +53,7 @@ export async function POST(req: Request) {
     if (!parsed.success) {
       throw new AppError(
         ERROR_CODES.VALIDATION_ERROR,
-        parsed.error.issues[0]?.message ?? "Enter your email, password, and human check answer.",
+        parsed.error.issues[0]?.message ?? "Enter your mobile number or email, password, and human check answer.",
         400
       );
     }
@@ -66,14 +72,32 @@ export async function POST(req: Request) {
     }
 
     const db = await getDb();
-    const emailNormalized = input.email.trim().toLowerCase();
-    const user = await db.collection<UserDoc>("users").findOne({
-      emailNormalized,
-      isAnonymized: { $ne: true }
-    });
+    const rawLogin = (input.identifier ?? input.email ?? "").trim();
+    let user: UserDoc | null = null;
+
+    if (rawLogin.includes("@")) {
+      user = await db.collection<UserDoc>("users").findOne({
+        emailNormalized: rawLogin.toLowerCase(),
+        isAnonymized: { $ne: true }
+      });
+    } else {
+      const normalizedPhone = normalizePhoneNumber(rawLogin);
+      const hmacKeyHex = getServerSecrets().hmacKeyHex;
+      if (normalizedPhone && hmacKeyHex) {
+        const phoneHash = hashPhoneNumber(normalizedPhone, hmacKeyHex);
+        user = await db.collection<UserDoc>("users").findOne({
+          phoneHash,
+          isAnonymized: { $ne: true }
+        });
+      }
+    }
 
     if (!user || !verifyPassword(input.password, user.passwordHash)) {
-      throw new AppError(ERROR_CODES.UNAUTHORIZED, "Invalid email or password.", 401);
+      throw new AppError(
+        ERROR_CODES.UNAUTHORIZED,
+        "Invalid mobile number/email or password.",
+        401
+      );
     }
 
     if (input.mode === "shop") {

@@ -12,7 +12,7 @@ type LoginMode = "person" | "shop";
 export function LoginClient({ dbConfigured }: { dbConfigured: boolean }) {
   const router = useRouter();
   const [mode, setMode] = React.useState<LoginMode>("person");
-  const [email, setEmail] = React.useState("");
+  const [identifier, setIdentifier] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [captchaState, setCaptchaState] = React.useState<HumanCaptchaState>({
     challengeToken: "",
@@ -40,7 +40,7 @@ export function LoginClient({ dbConfigured }: { dbConfigured: boolean }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: email.trim(),
+          identifier: identifier.trim(),
           password,
           mode,
           challengeToken: captchaState.challengeToken,
@@ -54,7 +54,7 @@ export function LoginClient({ dbConfigured }: { dbConfigured: boolean }) {
       setCaptchaResetKey((v) => v + 1);
 
       if (!res.ok) {
-        setError(data.error?.message ?? "Invalid email or password.");
+        setError(data.error?.message ?? "Invalid mobile number/email or password.");
         return;
       }
 
@@ -78,7 +78,7 @@ export function LoginClient({ dbConfigured }: { dbConfigured: boolean }) {
           Your devices, repairs, and shop in one place.
         </h1>
         <p className="text-slate-600">
-          Sign in securely with your email, password, and a quick lightweight verification check.
+          Sign in securely with your mobile number or email, password, and a quick verification check.
         </p>
         <div className="flex flex-wrap gap-2 text-sm text-slate-600">
           <span className="rounded-full bg-teal-50 px-3 py-1">Secure sign-in</span>
@@ -125,14 +125,15 @@ export function LoginClient({ dbConfigured }: { dbConfigured: boolean }) {
               ) : null}
 
               <div>
-                <Label htmlFor="login-email">Email address</Label>
+                <Label htmlFor="login-identifier">Mobile number or Email</Label>
                 <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
+                  id="login-identifier"
+                  type="text"
+                  autoComplete="username"
+                  placeholder="9876543210 or you@example.com"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
                 />
               </div>
 

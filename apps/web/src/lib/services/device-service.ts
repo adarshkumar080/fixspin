@@ -195,6 +195,12 @@ export async function registerDeviceInMongo(args: {
             const now = new Date();
             const deviceId = randomUUID();
             const opts = session ? { session } : undefined;
+            const ownerUser = await txDb
+              .collection<{ phoneHash?: string | null; phoneMasked?: string | null }>("users")
+              .findOne(
+                { id: params.actorId },
+                { projection: { phoneHash: 1, phoneMasked: 1 }, ...(opts ?? {}) }
+              );
 
             await txDb.collection("devices").insertOne(
               {
@@ -209,6 +215,8 @@ export async function registerDeviceInMongo(args: {
                 specs: params.specs ?? {},
                 status: "active",
                 verificationState: "owner_declared",
+                ownerPhoneHash: ownerUser?.phoneHash ?? null,
+                ownerPhoneMasked: ownerUser?.phoneMasked ?? null,
                 createdBy: params.actorId,
                 createdAt: now,
                 updatedAt: now

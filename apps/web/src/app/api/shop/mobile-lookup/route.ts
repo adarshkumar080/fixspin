@@ -1,7 +1,7 @@
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AppError, DeviceCategorySchema, ERROR_CODES } from "@fixspin/shared";
+import { AppError, ERROR_CODES } from "@fixspin/shared";
 import {
   getClientIp,
   getRequestId,
@@ -16,8 +16,7 @@ import { writeAuditLog } from "@/lib/db/audit";
 
 const RequestOtpSchema = z.object({
   action: z.literal("request_otp"),
-  phone: z.string().trim().min(10).max(20),
-  category: z.union([DeviceCategorySchema, z.literal("all")]).default("all")
+  phone: z.string().trim().min(10).max(20)
 });
 
 const VerifyOtpSchema = z.object({
@@ -96,8 +95,8 @@ export async function POST(req: Request) {
           _id: challengeId as unknown as never,
           id: challengeId,
           userId: customer.id,
+          phoneHash,
           requestedBy: actor.id,
-          category: parsed.data.category,
           otpHash,
           expiresAt,
           usedAt: null,
@@ -108,9 +107,10 @@ export async function POST(req: Request) {
           _id: randomUUID() as unknown as never,
           id: randomUUID(),
           userId: customer.id,
-          type: "shop_lookup_otp",
+          eventType: "shop_lookup_otp",
           title: "Repair Shop Verification OTP",
-          body: `Your 6-digit OTP is ${otp}. Share this code with the technician at the counter to let them view your ${parsed.data.category === "all" ? "registered devices" : parsed.data.category}. Valid for 10 minutes.`,
+          body: `Your 6-digit OTP is ${otp}. Share this code with the technician at the counter to view your linked devices. Valid for 10 minutes.`,
+          targetUrl: null,
           readAt: null,
           createdAt: now
         });
@@ -120,7 +120,7 @@ export async function POST(req: Request) {
         {
           challengeId,
           maskedPhone,
-          message: "If this mobile number is registered, a 6-digit OTP has been sent to the customer's FixSpin notifications."
+          message: "If this mobile number is linked to an account, a 6-digit OTP was sent to the customer's FixSpin notifications."
         },
         { headers: { "x-request-id": requestId } }
       );
@@ -148,7 +148,7 @@ export async function POST(req: Request) {
       .collection<{
         id: string;
         userId: string;
-        category: string;
+        phoneHash?: string;
       }>("shop_lookup_otps")
       .findOneAndUpdate(
         {
@@ -176,23 +176,25 @@ export async function POST(req: Request) {
       .toArray();
     const ownedIds = ownerships.map((o) => o.deviceId);
 
-    const deviceFilter: Record<string, unknown> = { id: { $in: ownedIds } };
-    if (challenge.category && challenge.category !== "all") {
-      deviceFilter.category = challenge.category;
+    const orQueries: Array<Record<string, unknown>> = [];
+    if (ownedIds.length > 0) {
+      orQueries.push({ id: { $in: ownedIds } });
+    }
+    if (challenge.phoneHash) {
+      orQueries.push({ ownerPhoneHash: challenge.phoneHash, status: { $ne: "archived" } });
     }
 
     const devices =
-      ownedIds.length > 0
+      orQueries.length > 0
         ? await db
             .collection<{
               id: string;
-              fixspinId: string;
               category: string;
               brand: string;
               model: string;
               status: string;
             }>("devices")
-            .find(deviceFilter)
+            .find({ $or: orQueries }, { projection: { fixspinId: 0 } })
             .sort({ createdAt: -1 })
             .toArray()
         : [];
@@ -203,7 +205,6 @@ export async function POST(req: Request) {
 
     const results: Array<{
       id: string;
-      fixspinId: string;
       category: string;
       brand: string;
       model: string;
@@ -239,7 +240,6 @@ export async function POST(req: Request) {
 
       results.push({
         id: dev.id,
-        fixspinId: dev.fixspinId,
         category: dev.category,
         brand: dev.brand,
         model: dev.model,
